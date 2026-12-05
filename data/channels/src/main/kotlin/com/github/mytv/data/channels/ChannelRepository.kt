@@ -157,8 +157,9 @@ class ChannelRepository(
         val pkg = channel.packageName
         val approveKey = "a|$pkg|${channel.key}"
         val certKey = "c|$pkg|${channel.key}"
-        val stored = prefs.getString(approveKey, null)
-        val storedReason = ChannelStateStore.reason(prefs, pkg, channel.key)
+        var stored = prefs.getString(approveKey, null)
+        var storedReason = ChannelStateStore.reason(prefs, pkg, channel.key)
+        val trusted = channel.series || SeriesTrust.isTrusted(context, pkg)
         if (stored == "approved") {
             // 批准与当时应用的签名绑定：同名不同证书（冒名应用）不继承之前的批准
             val current = SeriesTrust.certDigest(context, channel.packageName)
@@ -166,22 +167,27 @@ class ChannelRepository(
             val stale = if (storedCert != null) {
                 current == null || !storedCert.equals(current, ignoreCase = true)
             } else {
-                SeriesTrust.isTrustedPackage(channel.packageName) &&
-                    !SeriesTrust.isTrusted(context, channel.packageName)
+                SeriesTrust.isTrustedPackage(channel.packageName) && !trusted
             }
             if (stale) {
                 ChannelStateStore.write(prefs, pkg, channel.key, "pending", ChannelStateStore.REASON_AUTO, null)
-                return "pending" to null
+                if (!trusted) return "pending" to null
+                // 证书变了、但现在装的是可信系列应用（先装过冒名应用）：按下面的规则重算
+                stored = "pending"
+                storedReason = ChannelStateStore.REASON_AUTO
+            } else {
+                // 之前批准过不代表这次安装拿到过回传；重装/更新后按安装版本补发一次
+                ensureApproveSent(channel)
+                return "approved" to (storedReason ?: ChannelStateStore.REASON_USER)
             }
-            // 之前批准过不代表这次安装拿到过回传；重装/更新后按安装版本补发一次
-            ensureApproveSent(channel)
-            return "approved" to (storedReason ?: ChannelStateStore.REASON_USER)
         }
-        // v3 留下的待处理没有原因：按 v4 规则重算一次；用户关掉的（denied）永远保留
-        if (stored != null && !(stored == "pending" && storedReason == null)) {
+        // 需要按 v4 规则重算的待处理：v3 留下的没有原因；自动规则给的、而该应用现在是可信系列应用
+        // （冒名应用先发布过同名频道，正版装上后仍自动显示）。用户的选择（含关掉的 denied）永远保留
+        val recompute = stored == "pending" &&
+            (storedReason == null || (trusted && storedReason == ChannelStateStore.REASON_AUTO))
+        if (stored != null && !recompute) {
             return stored to storedReason?.takeIf { it != ChannelStateStore.REASON_AUTO }
         }
-        val trusted = channel.series || SeriesTrust.isTrusted(context, pkg)
         val firstRequested = channel.id > 0 && ChannelStateStore.firstRequestChannel(prefs, pkg) == channel.id
         val (state, reason) = ChannelStateStore.initialState(trusted, channel.browsable, firstRequested, isDefault)
         val cert = if (state == "approved") SeriesTrust.certDigest(context, pkg) else null
