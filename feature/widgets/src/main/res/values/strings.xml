@@ -7,7 +7,7 @@
     <string name="widget_auth_adb">用电脑授权</string>
     <string name="widget_auth_shizuku">通过 Shizuku 授权</string>
     <string name="widget_auth_adb_body">在电视的开发者选项中打开网络调试，然后在电脑上运行：</string>
-    <string name="widget_auth_command">adb shell appwidget grantbind --package com.github.mytv.launcher --user current</string>
+    <string name="widget_auth_command">adb shell appwidget grantbind --package com.github.mytv.launcher --user 0</string>
     <string name="widget_auth_done">已运行，继续</string>
     <string name="widget_auth_local">在本机授权</string>
     <string name="widget_auth_other">其他方式</string>
