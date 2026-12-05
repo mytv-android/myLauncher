@@ -29,7 +29,7 @@ class ChannelRepository(
     private val series: SeriesRepository,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val prefs = context.getSharedPreferences("channel_state", Context.MODE_PRIVATE)
+    private val prefs = ChannelStateStore.prefs(context)
     private val _approvals = MutableStateFlow<List<ChannelApproval>>(emptyList())
     val approvals: StateFlow<List<ChannelApproval>> = _approvals.asStateFlow()
     private val _channels = MutableStateFlow<List<ChannelEntry>>(emptyList())
@@ -53,13 +53,7 @@ class ChannelRepository(
     }
 
     init {
-        try {
-            context.contentResolver.registerContentObserver(TvContract.Channels.CONTENT_URI, true, observer)
-            if (Build.VERSION.SDK_INT >= 26) {
-                context.contentResolver.registerContentObserver(TvContract.PreviewPrograms.CONTENT_URI, true, observer)
-            }
-        } catch (_: Exception) {
-        }
+        registerObservers()
         prefs.registerOnSharedPreferenceChangeListener(prefListener)
         scope.launch {
             series.channels.collect { refresh() }
@@ -67,6 +61,26 @@ class ChannelRepository(
         scope.launch {
             series.previewPrograms.collect { refresh() }
         }
+        refresh()
+    }
+
+    private fun registerObservers() {
+        try {
+            context.contentResolver.unregisterContentObserver(observer)
+        } catch (_: Exception) {
+        }
+        try {
+            context.contentResolver.registerContentObserver(TvContract.Channels.CONTENT_URI, true, observer)
+            if (Build.VERSION.SDK_INT >= 26) {
+                context.contentResolver.registerContentObserver(TvContract.PreviewPrograms.CONTENT_URI, true, observer)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    /** 读取权限刚被授予（v4 §4.1）：重新注册观察者并立即重读，不需要重启。 */
+    fun onPermissionChanged() {
+        registerObservers()
         refresh()
     }
 
@@ -95,17 +109,32 @@ class ChannelRepository(
             readTvChannels(channels, seriesPkgs)
             readTvPrograms(channels, programs)
         }
-        mergeBridge(channels, programs, seriesPkgs)
-        val approvals = channels.map { channel ->
-            ChannelApproval(channel.packageName, channel.key, approvalState(channel))
-        }
-        val stateByKey = approvals.associate { (it.packageName to it.channelKey) to it.state }
+        // 系列直连按包启用（v4 §4.3）：TvProvider 里已有该应用的行时以 TvProvider 为准
+        val tvPackages = channels.mapTo(HashSet()) { it.packageName }
+        mergeBridge(channels, programs, seriesPkgs, tvPackages)
+        // 每个应用 _id 最小的预览频道是它的默认频道
+        val defaults = channels.filter { it.preview && it.id > 0 }
+            .groupBy { it.packageName }
+            .mapValues { (_, list) -> list.minByOrNull { it.id }?.key }
+        val approvals = ArrayList<ChannelApproval>(channels.size)
         val applied = channels.map { channel ->
-            channel.copy(approved = stateByKey[channel.packageName to channel.key] == "approved")
+            val (state, reason) = approvalState(channel, defaults[channel.packageName] == channel.key)
+            approvals += ChannelApproval(channel.packageName, channel.key, state, reason)
+            channel.copy(
+                approved = state == "approved",
+                reason = reason,
+                approvedAt = if (state == "approved") {
+                    ChannelStateStore.approvedAt(prefs, channel.packageName, channel.key)
+                } else {
+                    0L
+                },
+            )
         }
+        // 主页顺序：系列应用 → 其他应用，组内按批准时间（v4 §4.4）
         val sorted = applied.sortedWith(
             compareByDescending<ChannelEntry> { it.approved }
-                .thenByDescending { programs[it.rowId]?.size ?: 0 }
+                .thenByDescending { it.series }
+                .thenBy { it.approvedAt }
                 .thenBy { it.title },
         )
         val orderedPrograms = LinkedHashMap<String, List<ChannelProgram>>()
@@ -123,10 +152,13 @@ class ChannelRepository(
         _loaded.value = true
     }
 
-    private fun approvalState(channel: ChannelEntry): String {
-        val approveKey = "a|${channel.packageName}|${channel.key}"
-        val certKey = "c|${channel.packageName}|${channel.key}"
+    /** 返回（状态, 原因）。自动规则只在频道第一次出现时计算一次（v4 §4.2）。 */
+    private fun approvalState(channel: ChannelEntry, isDefault: Boolean): Pair<String, String?> {
+        val pkg = channel.packageName
+        val approveKey = "a|$pkg|${channel.key}"
+        val certKey = "c|$pkg|${channel.key}"
         val stored = prefs.getString(approveKey, null)
+        val storedReason = ChannelStateStore.reason(prefs, pkg, channel.key)
         if (stored == "approved") {
             // 批准与当时应用的签名绑定：同名不同证书（冒名应用）不继承之前的批准
             val current = SeriesTrust.certDigest(context, channel.packageName)
@@ -138,22 +170,24 @@ class ChannelRepository(
                     !SeriesTrust.isTrusted(context, channel.packageName)
             }
             if (stale) {
-                prefs.edit().putString(approveKey, "pending").remove(certKey).apply()
-                return "pending"
+                ChannelStateStore.write(prefs, pkg, channel.key, "pending", ChannelStateStore.REASON_AUTO, null)
+                return "pending" to null
             }
             // 之前批准过不代表这次安装拿到过回传；重装/更新后按安装版本补发一次
             ensureApproveSent(channel)
-            return "approved"
+            return "approved" to (storedReason ?: ChannelStateStore.REASON_USER)
         }
-        if (stored != null) return stored
-        if (channel.series || SeriesTrust.isTrusted(context, channel.packageName)) {
-            val cert = SeriesTrust.certDigest(context, channel.packageName).orEmpty()
-            prefs.edit().putString(approveKey, "approved").putString(certKey, cert).apply()
-            ensureApproveSent(channel)
-            return "approved"
+        // v3 留下的待处理没有原因：按 v4 规则重算一次；用户关掉的（denied）永远保留
+        if (stored != null && !(stored == "pending" && storedReason == null)) {
+            return stored to storedReason?.takeIf { it != ChannelStateStore.REASON_AUTO }
         }
-        prefs.edit().putString(approveKey, "pending").apply()
-        return "pending"
+        val trusted = channel.series || SeriesTrust.isTrusted(context, pkg)
+        val firstRequested = channel.id > 0 && ChannelStateStore.firstRequestChannel(prefs, pkg) == channel.id
+        val (state, reason) = ChannelStateStore.initialState(trusted, channel.browsable, firstRequested, isDefault)
+        val cert = if (state == "approved") SeriesTrust.certDigest(context, pkg) else null
+        ChannelStateStore.write(prefs, pkg, channel.key, state, reason, cert)
+        if (state == "approved" && trusted) ensureApproveSent(channel)
+        return state to reason.takeIf { it != ChannelStateStore.REASON_AUTO }
     }
 
     /** 每个安装版本回传一次 approve：重装/更新后要重新得知频道已批准，进程重启不会重复。 */
@@ -212,7 +246,9 @@ class ChannelRepository(
                     approved = false,
                     browsable = it.int(5) != 0,
                     series = trusted,
-                    type = it.int(6),
+                    type = 0,
+                    id = it.long(0),
+                    preview = it.string(6) == TvContract.Channels.TYPE_PREVIEW,
                 )
                 out += channel
             }
@@ -302,11 +338,13 @@ class ChannelRepository(
         channels: ArrayList<ChannelEntry>,
         programs: MutableMap<String, ArrayList<ChannelProgram>>,
         seriesPkgs: MutableSet<String>,
+        tvPackages: Set<String>,
     ) {
         val bridgeChannels = series.channels.value
         val byId = HashMap<String, ChannelEntry>()
         for (bridgeChannel in bridgeChannels) {
             if (bridgeChannel.key.isEmpty()) continue
+            if (bridgeChannel.packageName in tvPackages) continue
             seriesPkgs += bridgeChannel.packageName
             val existing = channels.firstOrNull {
                 it.packageName == bridgeChannel.packageName && it.key == bridgeChannel.key
@@ -325,6 +363,7 @@ class ChannelRepository(
             byId[bridgeChannel.id.toString()] = channel
         }
         for (bridgeProgram in series.previewPrograms.value) {
+            if (bridgeProgram.packageName in tvPackages) continue
             val channel = byId[bridgeProgram.channelKey] ?: channels.firstOrNull {
                 it.packageName == bridgeProgram.packageName && it.series
             } ?: continue
@@ -354,14 +393,10 @@ class ChannelRepository(
         }
     }
 
-    fun setApproval(pkg: String, key: String, state: String) {
-        val edit = prefs.edit().putString("a|$pkg|$key", state)
-        if (state == "approved") {
-            edit.putString("c|$pkg|$key", SeriesTrust.certDigest(context, pkg).orEmpty())
-        } else {
-            edit.remove("c|$pkg|$key")
-        }
-        edit.apply()
+    /** 用户在管理频道页或确认页的决定，永远优先于自动规则。 */
+    fun setApproval(pkg: String, key: String, state: String, reason: String = ChannelStateStore.REASON_USER) {
+        val cert = if (state == "approved") SeriesTrust.certDigest(context, pkg).orEmpty() else null
+        ChannelStateStore.write(prefs, pkg, key, state, reason, cert)
         if (state == "approved" && SeriesTrust.isTrusted(context, pkg)) {
             series.approve(pkg, key)
         }
@@ -375,47 +410,69 @@ class ChannelRepository(
     fun approvalFor(pkg: String, key: String): String? =
         _approvals.value.firstOrNull { it.packageName == pkg && it.channelKey == key }?.state
 
+    /**
+     * 按 _id 找频道。先查内存；没有时不带 selection 遍历一次：
+     * 没有 ACCESS_ALL_EPG_DATA 时带 selection 的查询会抛 SecurityException（M0 ④）。
+     */
     fun channelById(id: Long): ChannelEntry? {
-        var found: ChannelEntry? = null
+        _channels.value.firstOrNull { it.id == id }?.let { return it }
         try {
             context.contentResolver.query(
                 TvContract.Channels.CONTENT_URI,
-                arrayOf(TvContract.Channels.COLUMN_PACKAGE_NAME, TvContract.Channels.COLUMN_INTERNAL_PROVIDER_ID),
-                "${BaseColumns._ID}=?",
-                arrayOf(id.toString()),
+                arrayOf(
+                    BaseColumns._ID,
+                    TvContract.Channels.COLUMN_PACKAGE_NAME,
+                    TvContract.Channels.COLUMN_INTERNAL_PROVIDER_ID,
+                ),
+                null,
+                null,
                 null,
             )?.use { c ->
-                if (c.moveToFirst()) {
-                    val pkg = c.string(0).orEmpty()
-                    val key = c.string(1).orEmpty().ifEmpty { "#$id" }
-                    found = _channels.value.firstOrNull { it.packageName == pkg && it.key == key }
+                while (c.moveToNext()) {
+                    if (c.long(0) != id) continue
+                    val pkg = c.string(1).orEmpty()
+                    val key = c.string(2).orEmpty().ifEmpty { "#$id" }
+                    return ChannelEntry(
+                        packageName = pkg,
+                        key = key,
+                        title = "",
+                        logoUri = null,
+                        appLinkIntentUri = null,
+                        approved = false,
+                        browsable = false,
+                        series = false,
+                        type = 0,
+                        id = id,
+                    )
                 }
             }
         } catch (_: Exception) {
         }
-        return found
+        return null
     }
 
     fun onBrowsableRequested(packageName: String?, channelId: Long?) {
-        if (channelId != null) {
-            val channel = channelById(channelId)
-            if (channel != null) {
-                setApproval(channel.packageName, channel.key, "pending")
-                return
-            }
-        }
-        if (!packageName.isNullOrEmpty()) {
-            val current = _channels.value.filter { it.packageName == packageName }
-            for (channel in current) {
-                if (SeriesTrust.isTrusted(context, packageName)) {
-                    setApproval(channel.packageName, channel.key, "approved")
-                } else {
-                    setApproval(channel.packageName, channel.key, "pending")
-                }
-            }
-        }
+        val channel = channelId?.let { channelById(it) }
+        val pkg = channel?.packageName ?: packageName
+        if (pkg.isNullOrEmpty()) return
+        ChannelStateStore.onBrowsableRequested(
+            prefs = prefs,
+            pkg = pkg,
+            key = channel?.key,
+            channelId = channelId ?: -1L,
+            cert = SeriesTrust.certDigest(context, pkg),
+            trusted = SeriesTrust.isTrusted(context, pkg),
+        )
         refresh()
     }
+
+    /** 这台设备有 TvProvider（android.media.tv）且系统版本支持预览频道。 */
+    fun tvProviderPresent(): Boolean =
+        Build.VERSION.SDK_INT >= 26 && try {
+            context.packageManager.resolveContentProvider(TvContract.AUTHORITY, 0) != null
+        } catch (_: Exception) {
+            false
+        }
 
     fun removeProgram(pkg: String, internalId: String) {
         if (internalId.isEmpty()) return

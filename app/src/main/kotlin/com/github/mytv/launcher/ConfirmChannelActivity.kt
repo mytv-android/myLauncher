@@ -129,13 +129,14 @@ class ConfirmChannelActivity : ComponentActivity() {
         val pkg = packageName
         val key = channelKey
         if (pkg != null && key != null) {
-            val edit = getSharedPreferences("channel_state", MODE_PRIVATE)
-                .edit()
-                .putString("a|$pkg|$key", state)
-            if (state == "approved") {
-                edit.putString("c|$pkg|$key", com.github.mytv.data.series.SeriesTrust.certDigest(this, pkg).orEmpty())
-            }
-            edit.apply()
+            com.github.mytv.data.channels.ChannelStateStore.write(
+                prefs = com.github.mytv.data.channels.ChannelStateStore.prefs(this),
+                pkg = pkg,
+                key = key,
+                state = state,
+                reason = com.github.mytv.data.channels.ChannelStateStore.REASON_USER,
+                cert = com.github.mytv.data.series.SeriesTrust.certDigest(this, pkg),
+            )
         }
         setResult(result, Intent())
         finish()

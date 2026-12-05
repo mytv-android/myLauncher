@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.BaseColumns
 import androidx.tvprovider.media.tv.TvContractCompat
+import com.github.mytv.data.series.SeriesRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -16,12 +17,21 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-class WatchNextRepository(private val context: Context) {
+/**
+ * 继续观看：TvProvider 的 Watch Next，加上系列直连的继续观看。
+ * 系列直连按包启用（v4 §4.3）：TvProvider 里已有该应用的 Watch Next 时以 TvProvider 为准。
+ */
+class WatchNextRepository(
+    private val context: Context,
+    private val series: SeriesRepository? = null,
+) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _items = MutableStateFlow<List<WatchNextEntry>>(emptyList())
     val items: StateFlow<List<WatchNextEntry>> = _items.asStateFlow()
     private val _loaded = MutableStateFlow(false)
     val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
+    @Volatile
+    private var tvItems: List<WatchNextEntry> = emptyList()
 
     private val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) {
@@ -30,29 +40,73 @@ class WatchNextRepository(private val context: Context) {
     }
 
     init {
-        if (Build.VERSION.SDK_INT >= 26) {
-            try {
-                context.contentResolver.registerContentObserver(
-                    TvContractCompat.WatchNextPrograms.CONTENT_URI,
-                    true,
-                    observer,
-                )
-            } catch (_: Exception) {
-            }
+        registerObserver()
+        if (series != null) {
+            scope.launch { series.watchNext.collect { publish() } }
         }
+        refresh()
+    }
+
+    private fun registerObserver() {
+        if (Build.VERSION.SDK_INT < 26) return
+        try {
+            context.contentResolver.unregisterContentObserver(observer)
+        } catch (_: Exception) {
+        }
+        try {
+            context.contentResolver.registerContentObserver(
+                TvContractCompat.WatchNextPrograms.CONTENT_URI,
+                true,
+                observer,
+            )
+        } catch (_: Exception) {
+        }
+    }
+
+    /** 读取权限刚被授予：重新注册观察者并立即重读。 */
+    fun onPermissionChanged() {
+        registerObserver()
         refresh()
     }
 
     fun refresh() {
         if (Build.VERSION.SDK_INT < 26) {
-            _items.value = emptyList()
+            tvItems = emptyList()
+            publish()
             _loaded.value = true
             return
         }
         scope.launch {
-            _items.value = query()
+            tvItems = query()
+            publish()
             _loaded.value = true
         }
+    }
+
+    @Synchronized
+    private fun publish() {
+        val tv = tvItems
+        val tvPackages = tv.mapTo(HashSet()) { it.packageName }
+        val bridge = series?.watchNext?.value.orEmpty()
+            .filter { it.packageName !in tvPackages && it.key.isNotEmpty() }
+            .map {
+                WatchNextEntry(
+                    packageName = it.packageName,
+                    internalProviderId = it.key,
+                    id = 0L,
+                    title = it.title,
+                    posterArtUri = it.posterArtUri?.takeIf(String::isNotBlank),
+                    intentUri = it.intentUri?.takeIf(String::isNotBlank),
+                    durationMillis = it.durationMillis,
+                    playbackPositionMillis = it.playbackPositionMillis,
+                    type = it.type,
+                    seasonNumber = it.seasonNumber,
+                    episodeNumber = it.episodeNumber,
+                    lastEngagementTimeMillis = it.lastEngagementTimeMillis,
+                    description = it.description,
+                )
+            }
+        _items.value = if (bridge.isEmpty()) tv else (tv + bridge).sortedByDescending { it.lastEngagementTimeMillis }
     }
 
     private fun query(): List<WatchNextEntry> {

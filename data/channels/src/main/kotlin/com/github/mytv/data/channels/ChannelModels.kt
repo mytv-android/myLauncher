@@ -10,6 +10,14 @@ data class ChannelEntry(
     val browsable: Boolean,
     val series: Boolean,
     val type: Int,
+    /** TvProvider 里的 _id；直连频道为 0。 */
+    val id: Long = 0L,
+    /** COLUMN_TYPE 为 TYPE_PREVIEW。 */
+    val preview: Boolean = false,
+    /** 批准原因（v4 §4.2），未批准时为 null。 */
+    val reason: String? = null,
+    /** 批准时间，主页组内按它排序。 */
+    val approvedAt: Long = 0L,
 ) {
     val rowId: String
         get() = "ch:$packageName:$key"
@@ -68,4 +76,6 @@ data class ChannelApproval(
     val packageName: String,
     val channelKey: String,
     val state: String,
+    /** series / system / first_request / default / user；自动算出的待处理为 null。 */
+    val reason: String? = null,
 )
