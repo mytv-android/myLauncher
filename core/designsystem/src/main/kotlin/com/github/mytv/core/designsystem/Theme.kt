@@ -22,20 +22,23 @@ val LauncherOnSurfaceVariant = Color(0xFFCAC4D0)
 val LauncherSurfaceContainer = Color(0xFF211F26)
 val LauncherSurfaceContainerHigh = Color(0xFF2B2930)
 val LauncherOutline = Color(0xFF938F99)
-val LauncherFocusRing = Color(0xFFFFFFFF)
+val LauncherFocusRing = Color(0xFFECEEF1)
 val LauncherAmbient = Color(0xFF1F0F3D)
 val LauncherTertiary = Color(0xFFEFB8C8)
 val LauncherScrim = Color(0xB3000000)
 val LauncherCard = Color(0xFF2A2730)
 val LauncherCardFocused = Color(0xFF3A3641)
 
+/** 浏览态焦点行卡片顶部（D107）。 */
 val RowTop = 236.dp
-val RowLeft = 48.dp
-val RowStride = 206.dp
-val RowHeight = 190.dp
-val ContinueCardWidth = 200.dp
-val ContinueCardHeight = 112.dp
-val AppIconSize = 70.dp
+/** 内容左边距（v4 §03：Google TV 实测 58）。 */
+val RowLeft = 58.dp
+/** 内容卡行高（v4 §3.4：16:9 卡 153×86）。 */
+val CardHeight = 86.dp
+val ContinueCardWidth = 153.dp
+val ContinueCardHeight = 86.dp
+/** 应用行圆形直径，步长 96。 */
+val AppIconSize = 76.dp
 
 @Composable
 fun MyLauncherTheme(

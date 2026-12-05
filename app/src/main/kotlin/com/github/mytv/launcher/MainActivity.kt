@@ -4,7 +4,9 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -47,6 +49,32 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val tvListingsPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
+            getSharedPreferences(PERMISSION_PREFS, MODE_PRIVATE).edit().putBoolean(KEY_TV_LISTINGS_ASKED, true).apply()
+            model.recheckTvListings()
+        }
+
+    /**
+     * 「频道与节目」的「允许」（v4 §4.1）：系统还能弹窗时弹窗；
+     * 拒绝过且系统已不再弹窗时，打开本应用的应用信息页。
+     */
+    private fun requestTvListings() {
+        if (Build.VERSION.SDK_INT < 26) return
+        val asked = getSharedPreferences(PERMISSION_PREFS, MODE_PRIVATE).getBoolean(KEY_TV_LISTINGS_ASKED, false)
+        if (asked && !shouldShowRequestPermissionRationale(PERMISSION_TV_LISTINGS)) {
+            try {
+                startActivity(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)),
+                )
+            } catch (_: Exception) {
+                tvListingsPermission.launch(PERMISSION_TV_LISTINGS)
+            }
+            return
+        }
+        tvListingsPermission.launch(PERMISSION_TV_LISTINGS)
+    }
+
     private val homeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == Intent.ACTION_CLOSE_SYSTEM_DIALOGS &&
@@ -71,6 +99,7 @@ class MainActivity : ComponentActivity() {
         createdAt = SystemClock.elapsedRealtime()
         model = LauncherModel(this)
         model.localNetworkRequester = { requestLocalNetworkAccess() }
+        model.tvListingsRequester = { requestTvListings() }
         val homeFilter = IntentFilter(Intent.ACTION_CLOSE_SYSTEM_DIALOGS)
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(homeReceiver, homeFilter, Context.RECEIVER_NOT_EXPORTED)
@@ -169,6 +198,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         model.onHostResumed()
+        model.recheckTvListings()
         model.refresh()
         if (model.page == "organizer") requestLocalNetworkAccess()
     }
@@ -197,3 +227,7 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 }
+
+private const val PERMISSION_PREFS = "launcher_permissions"
+private const val KEY_TV_LISTINGS_ASKED = "tv_listings_asked"
+private const val PERMISSION_TV_LISTINGS = "android.permission.READ_TV_LISTINGS"

@@ -39,6 +39,8 @@ import com.github.mytv.feature.apps.AppsPage
 import com.github.mytv.feature.home.FolderOpenOverlay
 import com.github.mytv.feature.home.FolderPickOverlay
 import com.github.mytv.feature.home.HomeScreen
+import com.github.mytv.feature.home.homeLayout
+import androidx.compose.ui.unit.dp
 import com.github.mytv.feature.home.MenuAction
 import com.github.mytv.feature.home.MenuOverlay
 import com.github.mytv.feature.home.PickerOverlay
@@ -175,8 +177,7 @@ fun LauncherRoot(model: LauncherModel) {
         "nav:home" -> when {
             // 长辈模式不显示 Hero，首页首焦点是第一个大磁贴
             model.restrictedMode == "elders" -> model.appRowItems().firstOrNull()?.tag
-            model.hero != null -> "hero:play"
-            else -> model.appRowItems().firstOrNull()?.tag
+            else -> model.heroPrimaryTag() ?: model.appRowItems().firstOrNull()?.tag
         }
         "nav:apps" -> model.appsGridItems().firstOrNull()?.tag
         "nav:widgets" -> "widget:builtin:clock"
@@ -256,7 +257,8 @@ fun LauncherRoot(model: LauncherModel) {
                 return
             }
             if (direction == FocusDirection.Left || direction == FocusDirection.Right) {
-                val chain = listOf("nav:home", "nav:apps", "nav:widgets", "nav:search", "nav:ambient", "nav:settings")
+                // v4 §03：搜索图标在 Tab 胶囊最前面
+                val chain = listOf("nav:search", "nav:home", "nav:apps", "nav:widgets", "nav:ambient", "nav:settings")
                 val index = chain.indexOf(tag)
                 if (index >= 0) {
                     val next = index + if (direction == FocusDirection.Right) 1 else -1
@@ -274,14 +276,15 @@ fun LauncherRoot(model: LauncherModel) {
             if (direction == FocusDirection.Left || direction == FocusDirection.Right) {
                 // 按钮之间移动；到最左或最右的按钮后再按，切换上一个或下一个精选，两端不循环（§09）。
                 // 切换后焦点回到主按钮（原型 heroRender 之后 focus(heroBtns[0])）。
-                val buttons = listOf("hero:play", "hero:watchlist")
+                val buttons = model.heroButtonTags()
                 val delta = if (direction == FocusDirection.Right) 1 else -1
                 val next = buttons.indexOf(tag) + delta
                 if (next in buttons.indices) {
                     focus.request(buttons[next])
                     playNav(direction)
                 } else if (model.stepHero(delta)) {
-                    if (tag != "hero:play") focus.request("hero:play")
+                    val primary = model.heroPrimaryTag()
+                    if (primary != null && tag != primary) focus.request(primary)
                     playNav(direction)
                 } else {
                     playInvalid()
@@ -323,7 +326,7 @@ fun LauncherRoot(model: LauncherModel) {
                     return
                 }
                 if (direction == FocusDirection.Up) {
-                    val target = if (model.hero != null && model.restrictedMode != "elders") "hero:play" else "nav:home"
+                    val target = model.heroPrimaryTag() ?: "nav:home"
                     focus.request(target)
                     playNav(direction)
                     return
@@ -416,11 +419,17 @@ fun LauncherRoot(model: LauncherModel) {
                 }
             },
     ) {
+        val homeLayoutNow = if (page == "home" && model.restrictedMode != "elders") {
+            homeLayout(model.homeRows(), focus.current?.tag, model.homeReset)
+        } else {
+            null
+        }
+        val homeHeroMode = homeLayoutNow != null && !homeLayoutNow.browse &&
+            (model.hero != null || model.momentHero != null)
         AmbientBackdrop(
             source = model.backdropSource,
             // Hero 展开（主页、有精选、焦点不在内容行）用较轻的遮罩；其余状态叠加浏览态遮罩
-            browse = !(page == "home" && model.heroItems.isNotEmpty() && focus.current?.rowId == null) &&
-                model.idleMode == null,
+            browse = !(page == "home" && homeHeroMode) && model.idleMode == null,
             modifier = Modifier
                 .fillMaxSize()
                 .then(
@@ -442,10 +451,13 @@ fun LauncherRoot(model: LauncherModel) {
                 heroItems = model.heroItems,
                 heroIndex = model.heroIndex.coerceIn(0, (model.heroItems.size - 1).coerceAtLeast(0)),
                 heroInWatchlist = model.heroInWatchlist,
+                moment = model.momentHero,
                 appOf = model::appOf,
                 rows = model.homeRows(),
                 onPlayHero = model::playHero,
                 onToggleWatchlist = model::toggleHeroWatchlist,
+                onOpenRecent = model::openRecentApp,
+                onAmbient = model::startAmbient,
                 onNextClick = model::launchWatchNext,
                 onAppClick = model::launchApp,
                 onAppLongClick = { app, _ -> model.openMenu(app) },
@@ -501,7 +513,12 @@ fun LauncherRoot(model: LauncherModel) {
             "channels" -> com.github.mytv.feature.home.ChannelsPage(
                 channels = model.manageChannels(),
                 approvals = model.channelApprovals,
+                programs = model.channelPrograms,
+                appOf = model::appOf,
+                permissionShown = model.tvListingsApplicable(),
+                permissionGranted = model.tvListingsGranted,
                 enabled = overlay == null,
+                onAllow = model::requestTvListings,
                 onToggle = model::toggleChannel,
             )
             "settings" -> if (model.settingsUpdateOpen) {
@@ -544,6 +561,8 @@ fun LauncherRoot(model: LauncherModel) {
             weatherIsDay = model.weatherIsDay,
             backdrop = model.backdropSource,
             highContrast = model.highContrastFocus,
+            hidden = page == "home" && homeLayoutNow?.browse == true,
+            lift = (homeLayoutNow?.lift ?: 0f).dp,
         )
 
         if (page == "widgets") {

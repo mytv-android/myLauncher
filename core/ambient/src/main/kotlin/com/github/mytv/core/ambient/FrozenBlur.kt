@@ -11,7 +11,7 @@ import com.github.mytv.core.designsystem.FrozenBackdrop
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-class FrozenBlurGenerator(context: Context) {
+class FrozenBlurGenerator(private val context: Context) {
     private val loader = ArtworkLoader(context)
 
     suspend fun generate(
@@ -35,6 +35,7 @@ class FrozenBlurGenerator(context: Context) {
                 val bitmap = loader.bitmap(source.uri, width * 4, height * 4) ?: return@withContext null
                 fitCrop(bitmap, width, height)
             }
+            BackdropSource.Wallpaper -> fitCrop(WallpaperImage.load(context, width * 4, height * 4), width, height)
         } ?: return@withContext null
         val pixels = IntArray(width * height)
         small.getPixels(pixels, 0, width, 0, 0, width, height)

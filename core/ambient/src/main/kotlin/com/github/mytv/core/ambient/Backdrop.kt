@@ -36,6 +36,9 @@ sealed interface BackdropSource {
 
     data class Artwork(val uri: String) : BackdropSource
 
+    /** 当前壁纸（「此刻」卡，v4 §3.5）。 */
+    data object Wallpaper : BackdropSource
+
     data class Solid(val argb: Int) : BackdropSource
 
     data class Checker(val cellPx: Int, val first: Int, val second: Int) : BackdropSource
@@ -80,18 +83,20 @@ fun AmbientBackdrop(
                 .fillMaxSize()
                 .drawBehind {
                     val dynamic = colors.value
+                    // v4 §3.1：左侧压暗约到一半宽度；底部从第一行往下渐暗，应用行之后近黑
                     drawRect(
                         brush = Brush.horizontalGradient(
-                            0f to dynamic.ambient.copy(alpha = 0.92f),
-                            0.36f to dynamic.ambient.copy(alpha = 0.66f),
-                            0.72f to Color.Transparent,
+                            0f to dynamic.ambient.copy(alpha = 0.86f),
+                            0.30f to dynamic.ambient.copy(alpha = 0.55f),
+                            0.55f to Color.Transparent,
                         ),
                     )
                     drawRect(
                         brush = Brush.verticalGradient(
-                            0.36f to Color.Transparent,
-                            0.70f to dynamic.surface.copy(alpha = 0.78f),
-                            1f to dynamic.surface,
+                            0.42f to Color.Transparent,
+                            0.60f to BottomInk.copy(alpha = 0.55f),
+                            0.80f to BottomInk.copy(alpha = 0.92f),
+                            1f to BottomInk,
                         ),
                     )
                     if (browseAlpha > 0f) {
@@ -137,6 +142,26 @@ private fun BackdropLayer(source: BackdropSource) {
         is BackdropSource.Solid -> Box(
             modifier = Modifier.fillMaxSize().background(Color(source.argb)),
         )
+        BackdropSource.Wallpaper -> {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val metrics = context.resources.displayMetrics
+            val image by androidx.compose.runtime.produceState<ImageBitmap?>(null) {
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    WallpaperImage.load(context, metrics.widthPixels / 2, metrics.heightPixels / 2).asImageBitmap()
+                }
+            }
+            val art = image
+            if (art != null) {
+                Image(
+                    bitmap = art,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                )
+            } else {
+                Box(modifier = Modifier.fillMaxSize().background(Color(0xFF1B2A45)))
+            }
+        }
         is BackdropSource.Checker -> {
             val brush = remember(source.cellPx, source.first, source.second) {
                 checkerBrush(source.cellPx, Color(source.first), Color(source.second))
@@ -147,6 +172,9 @@ private fun BackdropLayer(source: BackdropSource) {
         }
     }
 }
+
+/** 官方图底部近黑（约 #0E0E10）。 */
+private val BottomInk = Color(0xFF0E0E10)
 
 fun checkerBrush(cellPx: Int, first: Color, second: Color): Brush {
     val cell = cellPx.coerceAtLeast(1)

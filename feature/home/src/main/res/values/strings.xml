@@ -3,4 +3,10 @@
     <string name="watch_next_episode">第 %1$d 集</string>
     <string name="watch_next_season">S%1$d E%2$d</string>
     <string name="watch_next_remaining">剩 %1$d 分钟</string>
+    <string name="channels_perm_granted">频道与节目：已授予</string>
+    <string name="channels_perm_denied">频道与节目：未授予</string>
+    <string name="channels_allow">允许</string>
+    <string name="channel_pending">待处理</string>
+    <string name="hero_open">打开「%1$s」</string>
+    <string name="hero_ambient">环境模式</string>
 </resources>

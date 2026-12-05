@@ -1,5 +1,7 @@
 package com.github.mytv.feature.apps
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
@@ -18,6 +20,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -25,16 +29,21 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.github.mytv.core.designsystem.AppIconSize
 import com.github.mytv.core.designsystem.LauncherCard
-import com.github.mytv.core.designsystem.LauncherCardFocused
 import com.github.mytv.core.designsystem.LauncherSurfaceContainerHigh
+import com.github.mytv.core.designsystem.LocalLauncherColors
 import com.github.mytv.core.designsystem.RowLeft
+import com.github.mytv.core.designsystem.launcherFocusGlow
 import com.github.mytv.core.designsystem.launcherFocusRing
-import com.github.mytv.core.designsystem.rememberArtwork
+import com.github.mytv.core.designsystem.rememberIconAccent
+import com.github.mytv.core.tvfocus.LocalTvFocus
 import com.github.mytv.core.tvfocus.TvFocusable
 import com.github.mytv.data.apps.AppEntry
 import com.github.mytv.data.apps.Folder
@@ -57,6 +66,14 @@ sealed interface AppsGridItem {
     }
 }
 
+/** 应用页（v4 §3.2）：9 列圆形图标，列步长 96、行步长 163，名称常显。 */
+private const val COLUMNS = 9
+private val ColumnGap = 20.dp
+private val NameWidth = 92.dp
+
+/** 背景底色；焦点应用的主色按 18% 混入（YouTube 时约 #290C0D）。 */
+private val PageInk = Color(0xFF0E0E10)
+
 @Composable
 fun AppsPage(
     items: List<AppsGridItem>,
@@ -66,26 +83,38 @@ fun AppsPage(
     onFolderClick: (Folder, List<AppEntry>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Box(modifier = modifier.fillMaxSize()) {
+    val focusTag = LocalTvFocus.current.current?.tag
+    val focusedApp = (items.firstOrNull { it.tag == focusTag } as? AppsGridItem.App)?.app
+    val accent = rememberIconAccent(focusedApp?.icon, PageInk)
+    val tint by animateColorAsState(
+        targetValue = if (focusedApp == null) PageInk else lerp(PageInk, accent, 0.18f),
+        animationSpec = tween(400),
+        label = "appsTint",
+    )
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(tint),
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(start = RowLeft, top = 72.dp, bottom = 27.dp),
+                .padding(start = RowLeft, top = 96.dp, bottom = 40.dp),
         ) {
             Text(
                 text = stringResource(DsR.string.page_apps_title),
                 color = Color.White,
-                fontSize = 30.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Normal,
             )
-            Column(
-                modifier = Modifier.padding(top = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                for (rowStart in items.indices step 5) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        for (index in rowStart until minOf(rowStart + 5, items.size)) {
+            Column(modifier = Modifier.padding(top = 24.dp)) {
+                for (rowStart in items.indices step COLUMNS) {
+                    Row(
+                        modifier = Modifier.height(163.dp),
+                        horizontalArrangement = Arrangement.spacedBy(ColumnGap),
+                    ) {
+                        for (index in rowStart until minOf(rowStart + COLUMNS, items.size)) {
                             when (val item = items[index]) {
                                 is AppsGridItem.App -> AppGridCard(
                                     app = item.app,
@@ -109,75 +138,69 @@ fun AppsPage(
 }
 
 @Composable
+private fun GridLabel(text: String, focused: Boolean) {
+    Text(
+        text = text,
+        color = if (focused) Color.White else Color(0xFFCAC4D0),
+        fontSize = 12.sp,
+        maxLines = 2,
+        lineHeight = 15.sp,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = TextAlign.Center,
+        modifier = Modifier
+            .width(NameWidth)
+            .padding(top = 12.dp),
+    )
+}
+
+@Composable
 private fun AppGridCard(
     app: AppEntry,
     enabled: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
+    val colors = LocalLauncherColors.current.value
+    val glow = rememberIconAccent(app.icon, colors.primary)
     TvFocusable(
         tag = app.tag,
         enabled = enabled,
-        scaleOnFocus = 1.1f,
-        shape = RoundedCornerShape(18.dp),
+        scaleOnFocus = 1.16f,
+        shape = CircleShape,
         onClick = onClick,
         onLongClick = onLongClick,
     ) { focused ->
         Column(
-            modifier = Modifier.width(160.dp),
+            modifier = Modifier.width(AppIconSize),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(
                 modifier = Modifier
-                    .width(160.dp)
-                    .height(86.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(if (focused) LauncherCardFocused else LauncherCard)
-                    .launcherFocusRing(focused, RoundedCornerShape(18.dp)),
+                    .size(AppIconSize)
+                    .launcherFocusGlow(focused, CircleShape, glow)
+                    .clip(CircleShape)
+                    .background(LauncherCard)
+                    .launcherFocusRing(focused, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                val banner = app.banner
-                if (banner != null) {
+                val icon = app.icon
+                if (icon != null) {
                     Image(
-                        bitmap = banner.asImageBitmap(),
+                        bitmap = remember(icon) { icon.asImageBitmap() },
                         contentDescription = null,
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop,
                     )
                 } else {
-                    Box(
-                        modifier = Modifier.size(58.dp).clip(CircleShape).background(LauncherSurfaceContainerHigh),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        val icon = app.icon
-                        if (icon != null) {
-                            Image(
-                                bitmap = icon.asImageBitmap(),
-                                contentDescription = null,
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop,
-                            )
-                        } else {
-                            Text(
-                                text = app.label.take(1),
-                                color = Color.White,
-                                fontSize = 22.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                    }
+                    Text(
+                        text = app.label.take(1),
+                        color = Color.White,
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
                 }
             }
-            Text(
-                text = app.label,
-                color = if (focused) Color.White else Color(0xFFCAC4D0),
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .width(160.dp)
-                    .padding(top = 4.dp),
-            )
+            GridLabel(app.label, focused)
         }
     }
 }
@@ -189,34 +212,36 @@ private fun FolderGridCard(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
+    val colors = LocalLauncherColors.current.value
+    val shape = RoundedCornerShape(22.dp)
     TvFocusable(
         tag = "folder:${folder.id}",
         enabled = enabled,
-        scaleOnFocus = 1.1f,
-        shape = RoundedCornerShape(18.dp),
+        scaleOnFocus = 1.16f,
+        shape = shape,
         onClick = onClick,
     ) { focused ->
         Column(
-            modifier = Modifier.width(160.dp),
+            modifier = Modifier.width(AppIconSize),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(
                 modifier = Modifier
-                    .width(160.dp)
-                    .height(86.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(if (focused) LauncherCardFocused else LauncherCard)
-                    .launcherFocusRing(focused, RoundedCornerShape(18.dp))
+                    .size(AppIconSize)
+                    .launcherFocusGlow(focused, shape, colors.primary)
+                    .clip(shape)
+                    .background(LauncherCard)
+                    .launcherFocusRing(focused, shape)
                     .padding(8.dp),
             ) {
                 Column(
                     modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     for (r in 0 until 3) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
                             for (c in 0 until 3) {
                                 val app = apps.getOrNull(r * 3 + c)
@@ -231,7 +256,7 @@ private fun FolderGridCard(
                                     val icon = app?.icon
                                     if (icon != null) {
                                         Image(
-                                            bitmap = icon.asImageBitmap(),
+                                            bitmap = remember(icon) { icon.asImageBitmap() },
                                             contentDescription = null,
                                             modifier = Modifier.fillMaxSize(),
                                             contentScale = ContentScale.Crop,
@@ -243,16 +268,7 @@ private fun FolderGridCard(
                     }
                 }
             }
-            Text(
-                text = folder.name,
-                color = if (focused) Color.White else Color(0xFFCAC4D0),
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .width(160.dp)
-                    .padding(top = 4.dp),
-            )
+            GridLabel(folder.name, focused)
         }
     }
 }

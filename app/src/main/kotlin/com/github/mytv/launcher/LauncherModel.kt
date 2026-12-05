@@ -78,6 +78,11 @@ import com.github.mytv.launcher.update.InstallStatusReceiver
 import com.github.mytv.feature.home.HeroItem
 import com.github.mytv.feature.home.HomeItem
 import com.github.mytv.feature.home.HomeRowData
+import com.github.mytv.feature.home.MomentHero
+import com.github.mytv.feature.home.homeLayout
+import com.github.mytv.data.weather.lookOf
+import android.content.pm.PackageManager
+import androidx.compose.runtime.snapshotFlow
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -89,6 +94,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private const val WEATHER_VISIBLE_MS = 3L * 60 * 60 * 1000
+private const val PERMISSION_READ_TV_LISTINGS = "android.permission.READ_TV_LISTINGS"
+private const val KEY_RECENT_APP = "last_app"
 
 private val SYSTEM_PACKAGES = setOf(
     "com.android.systemui",
@@ -138,6 +145,10 @@ data class LauncherSnapshot(
     val heroVisible: Boolean,
     val heroIndex: Int?,
     val heroKey: String?,
+    /** v4：`content`（精选）或 `moment`（「此刻」卡）；没有 Hero 时为 null。 */
+    val heroKind: String? = null,
+    /** v4 §4.1：READ_TV_LISTINGS 是否已授予。 */
+    val tvListingsGranted: Boolean = false,
     val rows: List<RowSnapshot>,
     val approvals: List<ChannelApproval> = emptyList(),
     val watchlist: List<String>,
@@ -195,8 +206,8 @@ class LauncherModel(context: Context) {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + AndroidUiDispatcher.CurrentThread)
     private val appsRepo = AppsRepository(appContext)
-    private val channelsRepo = WatchNextRepository(appContext)
     private val seriesRepo = SeriesRepository(appContext)
+    private val channelsRepo = WatchNextRepository(appContext, seriesRepo)
     val channelRepo = ChannelRepository(appContext, seriesRepo)
     private val watchlistRepo = WatchlistRepository(appContext)
     private val prefsRepo = AppPrefsRepository(appContext)
@@ -271,6 +282,22 @@ class LauncherModel(context: Context) {
 
     /** Set by the host Activity: asks for ACCESS_LOCAL_NETWORK when the organizer page opens. */
     var localNetworkRequester: (() -> Unit)? = null
+
+    /** Set by the host Activity: asks for READ_TV_LISTINGS (v4 §4.1). */
+    var tvListingsRequester: (() -> Unit)? = null
+
+    /** 读取频道与节目的权限（v4 §4.1）。 */
+    var tvListingsGranted by mutableStateOf(readTvListingsGranted())
+        private set
+
+    /** 有 TvProvider（API 26+ 且 authority 存在）时，管理频道页显示权限行。 */
+    private val tvProviderPresent: Boolean by lazy { channelRepo.tvProviderPresent() }
+
+    private val recentPrefs = appContext.getSharedPreferences("launcher_recent", Context.MODE_PRIVATE)
+
+    /** 最近从桌面打开的应用（「此刻」卡的「打开「X」」）。 */
+    var recentPackage by mutableStateOf(recentPrefs.getString(KEY_RECENT_APP, null))
+        private set
     var apps by mutableStateOf<List<AppEntry>>(emptyList())
         private set
     var continueItems by mutableStateOf<List<WatchNextEntry>>(emptyList())
@@ -450,6 +477,78 @@ class LauncherModel(context: Context) {
     fun appOf(packageName: String): AppEntry? = apps.firstOrNull { it.packageName == packageName }
 
     /**
+     * 「此刻」卡（v4 §3.5）：没有精选时的 Hero。时钟，下面一行日期 · 农历 · 天气；
+     * 按钮「打开「最近打开的应用」」与「环境模式」。长辈模式不显示 Hero。
+     */
+    val momentHero: MomentHero?
+        get() {
+            if (restrictedMode == "elders" || heroItems.isNotEmpty()) return null
+            val weather = if (weatherVisible && weatherTempC != null) {
+                val label = weatherCode?.let { lookOf(it) }?.let { appContext.getString(it.label) }
+                listOfNotNull(label, "$weatherTempC°").joinToString(" ")
+            } else {
+                null
+            }
+            val recent = recentPackage?.let { appOf(it) }?.takeIf {
+                it.tag !in hiddenApps && (restrictedMode == "off" || it.packageName in restrictedAllowed)
+            }
+            return MomentHero(
+                clock = clockText,
+                dateLine = listOfNotNull(dateText, lunarText, weather).filter { it.isNotBlank() }.joinToString(" · "),
+                openLabel = recent?.label,
+            )
+        }
+
+    /** Hero 的按钮，从左到右；第一个是主按钮（HOME 与 BACK 的落点）。 */
+    fun heroButtonTags(): List<String> {
+        if (restrictedMode == "elders") return emptyList()
+        if (hero != null) return listOf("hero:play", "hero:watchlist")
+        val moment = momentHero ?: return emptyList()
+        return listOfNotNull(if (moment.openLabel != null) "hero:open" else null, "hero:ambient")
+    }
+
+    fun heroPrimaryTag(): String? = heroButtonTags().firstOrNull()
+
+    fun openRecentApp() {
+        val pkg = recentPackage ?: return
+        appOf(pkg)?.let { launchApp(it) }
+    }
+
+    private fun noteRecent(pkg: String?) {
+        if (pkg.isNullOrEmpty() || pkg == appContext.packageName) return
+        if (recentPackage != pkg) {
+            recentPackage = pkg
+            recentPrefs.edit().putString(KEY_RECENT_APP, pkg).apply()
+        }
+    }
+
+    private fun readTvListingsGranted(): Boolean =
+        Build.VERSION.SDK_INT >= 26 &&
+            appContext.checkSelfPermission(PERMISSION_READ_TV_LISTINGS) == PackageManager.PERMISSION_GRANTED
+
+    /** 管理频道页是否显示「频道与节目」权限行。 */
+    fun tvListingsApplicable(): Boolean = tvProviderPresent
+
+    fun requestTvListings() {
+        tvListingsRequester?.invoke()
+    }
+
+    /** 回到前台或权限对话框返回后调用：刚授予时立即重读频道与继续观看（v4 §4.1）。 */
+    fun recheckTvListings() {
+        val now = readTvListingsGranted()
+        if (now == tvListingsGranted) return
+        tvListingsGranted = now
+        if (now) {
+            channelRepo.onPermissionChanged()
+            channelsRepo.onPermissionChanged()
+            if (page == "channels" && focus.current?.tag == "channels:perm") {
+                val first = channelEntries.firstOrNull()?.let { "channels:${it.packageName}:${it.key}" }
+                focus.request(first ?: "nav:home")
+            }
+        }
+    }
+
+    /**
      * 方向键切换精选：[delta] 为 ±1，到两端不循环（§09）。切换成功返回 true。
      */
     fun stepHero(delta: Int): Boolean {
@@ -531,6 +630,12 @@ class LauncherModel(context: Context) {
         }
         scope.launch {
             watchlistRepo.entries.collect { watchlistEntries = it }
+        }
+        scope.launch {
+            // Hero 态的背景是当前精选的海报或壁纸（v4 §3.6）：精选换了、来源刚读到时跟着换
+            snapshotFlow { Pair(page, heroBackdrop()) }.collect {
+                updateBackdropForTag(focus.current?.tag ?: "nav:home")
+            }
         }
         scope.launch {
             prefsRepo.hiddenApps.collect { hiddenApps = it }
@@ -1538,18 +1643,31 @@ class LauncherModel(context: Context) {
         return (result as? SeedResult.Seed)?.argb?.also { wallpaperSeed = it }
     }
 
+    /** Hero 态的背景：精选的海报（没有海报时用壁纸），「此刻」卡用壁纸。 */
+    private fun heroBackdrop(): BackdropSource? = when {
+        hero != null -> hero?.entry?.posterArtUri?.let { BackdropSource.Artwork(it) } ?: BackdropSource.Wallpaper
+        momentHero != null -> BackdropSource.Wallpaper
+        else -> null
+    }
+
+    private fun isHomeHeroMode(tag: String): Boolean =
+        page == "home" && restrictedMode != "elders" && !homeLayout(homeRows(), tag, homeReset).browse
+
     private fun updateBackdropForTag(tag: String?, force: Boolean = false) {
         if (BackdropOverride.state.value != null) return
         if (tag == null) return
-        val uri = when {
-            tag.startsWith("hero:") -> hero?.entry?.posterArtUri
-            tag.startsWith("prog:") -> programForTag(tag)?.posterArtUri
-            tag.startsWith("wn:") || tag.startsWith("wl:") ->
-                (continueItems.firstOrNull { it.key == tag || it.watchlistKey == tag }
-                    ?: watchlistEntries.firstOrNull { it.watchlistKey == tag })?.posterArtUri
-            else -> null
-        } ?: return
-        val source = BackdropSource.Artwork(uri)
+        val heroSource = if (isHomeHeroMode(tag)) heroBackdrop() else null
+        val source = heroSource ?: run {
+            val uri = when {
+                tag.startsWith("hero:") -> hero?.entry?.posterArtUri
+                tag.startsWith("prog:") -> programForTag(tag)?.posterArtUri
+                tag.startsWith("wn:") || tag.startsWith("wl:") ->
+                    (continueItems.firstOrNull { it.key == tag || it.watchlistKey == tag }
+                        ?: watchlistEntries.firstOrNull { it.watchlistKey == tag })?.posterArtUri
+                else -> null
+            } ?: return
+            BackdropSource.Artwork(uri)
+        }
         if (force || source != backdropSource) {
             backdropSource = source
             refreshFrozen()
@@ -1747,8 +1865,7 @@ class LauncherModel(context: Context) {
         when {
             entry == null -> focus.request("nav:home")
             entry.tag.startsWith("hero:") -> focus.request("nav:home")
-            entry.rowId != null ->
-                focus.request(if (hero != null && restrictedMode != "elders") "hero:play" else "nav:home")
+            entry.rowId != null -> focus.request(heroPrimaryTag() ?: "nav:home")
             entry.tag.startsWith("nav:") -> Unit
             else -> focus.request("nav:home")
         }
@@ -2004,6 +2121,7 @@ class LauncherModel(context: Context) {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         try {
             appContext.startActivity(intent)
+            noteRecent(target)
         } catch (_: Exception) {
         }
     }
@@ -2011,39 +2129,49 @@ class LauncherModel(context: Context) {
     fun launchApp(app: AppEntry) {
         if (restrictedMode != "off" && app.packageName !in restrictedAllowed) return
         appsRepo.launch(app)
+        noteRecent(app.packageName)
     }
 
+    /**
+     * 主页的行（v4 §3.4）：第一个内容行，然后是「你的应用」（排第二），
+     * 再是其余内容行、小组件速览和「管理频道」。空行不出现。
+     */
     fun homeRows(): List<HomeRowData> {
         val kids = restrictedMode == "kids"
-        val result = ArrayList<HomeRowData>()
+        val content = ArrayList<HomeRowData>()
         if (!kids && continueItems.isNotEmpty()) {
-            result += HomeRowData(
+            content += HomeRowData(
                 id = "continue",
                 title = "",
                 items = continueItems.map { HomeItem.Next(it) },
             )
         }
         if (!kids && watchlistEntries.isNotEmpty()) {
-            result += HomeRowData(
+            content += HomeRowData(
                 id = "watchlist",
                 title = "",
                 items = watchlistEntries.map { HomeItem.Next(it, inWatchlist = true) },
             )
         }
-        val appItems = appRowItems()
-        if (appItems.isNotEmpty()) {
-            result += HomeRowData(id = "apps", title = "", items = appItems)
-        }
         if (!kids) {
             for (channel in channelEntries.filter { it.approved }) {
                 val programs = channelPrograms[channel.rowId].orEmpty()
                 if (programs.isEmpty()) continue
-                result += HomeRowData(
+                content += HomeRowData(
                     id = channel.rowId,
                     title = channel.title,
                     items = programs.map { HomeItem.Program(it) },
                 )
             }
+        }
+        val result = ArrayList<HomeRowData>()
+        content.firstOrNull()?.let { result += it }
+        val appItems = appRowItems()
+        if (appItems.isNotEmpty()) {
+            result += HomeRowData(id = "apps", title = "", items = appItems)
+        }
+        if (content.size > 1) result += content.subList(1, content.size)
+        if (!kids) {
             val glance = widgetBindings.filter { it.onHome && it.state == WidgetState.OK }.take(4)
             if (glance.isNotEmpty()) {
                 result += HomeRowData(
@@ -2052,7 +2180,7 @@ class LauncherModel(context: Context) {
                     items = glance.map { HomeItem.Widget(it.appWidgetId) },
                 )
             }
-            if (channelEntries.isNotEmpty()) {
+            if (channelEntries.isNotEmpty() || (tvProviderPresent && !tvListingsGranted)) {
                 result += HomeRowData(
                     id = "manage",
                     title = "",
@@ -2076,7 +2204,11 @@ class LauncherModel(context: Context) {
         overlay = null
         page = "channels"
         homeReset = false
-        val first = channelEntries.firstOrNull()?.let { "channels:${it.packageName}:${it.key}" }
+        val first = if (tvProviderPresent && !tvListingsGranted) {
+            "channels:perm"
+        } else {
+            channelEntries.firstOrNull()?.let { "channels:${it.packageName}:${it.key}" }
+        }
         focus.request(first ?: "nav:home")
         persistSoon()
     }
@@ -2107,6 +2239,7 @@ class LauncherModel(context: Context) {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         try {
             appContext.startActivity(intent)
+            noteRecent(target)
         } catch (_: Exception) {
         }
     }
@@ -2162,9 +2295,13 @@ class LauncherModel(context: Context) {
     fun snapshot(): LauncherSnapshot {
         val entry: FocusEntry? = focus.current
         val heroItem = if (page == "home") hero else null
+        val moment = if (page == "home" && heroItem == null) momentHero else null
+        val heroShown = page == "home" && restrictedMode != "elders" && (heroItem != null || moment != null)
+        // v4 §3.6：顶栏、Hero、第一行与排第二的应用行是 Hero 态，第三行起是浏览态
+        val heroMode = heroShown && entry != null && !homeLayout(homeRows(), entry.tag, homeReset).browse
         return LauncherSnapshot(
             page = page,
-            mode = idleMode ?: if (entry?.tag?.startsWith("hero:") == true) "hero" else "browse",
+            mode = idleMode ?: if (heroMode) "hero" else "browse",
             focus = entry?.let {
                 FocusSnapshot(
                     tag = it.tag,
@@ -2172,9 +2309,15 @@ class LauncherModel(context: Context) {
                     index = it.index.takeIf { _ -> it.rowId != null },
                 )
             },
-            heroVisible = heroItem != null && restrictedMode != "kids" && restrictedMode != "elders",
+            heroVisible = heroShown,
             heroIndex = if (heroItem != null) heroIndex.coerceIn(0, heroItems.lastIndex) else null,
             heroKey = heroItem?.key,
+            heroKind = when {
+                !heroShown -> null
+                heroItem != null -> "content"
+                else -> "moment"
+            },
+            tvListingsGranted = tvListingsGranted,
             rows = currentRows(),
             approvals = channelApprovals,
             watchlist = watchlistEntries.map { it.watchlistKey },
@@ -2255,8 +2398,7 @@ class LauncherModel(context: Context) {
 
     private fun defaultHomeFocus(): String? {
         if (restrictedMode == "elders") return appRowItems().firstOrNull()?.tag
-        if (hero != null) return "hero:play"
-        return appRowItems().firstOrNull()?.tag
+        return heroPrimaryTag() ?: appRowItems().firstOrNull()?.tag
     }
 
     private fun defaultFocusForPage(): String? = when (page) {
@@ -2282,13 +2424,13 @@ class LauncherModel(context: Context) {
         if (tag.startsWith("nav:")) return true
         return when (page) {
             "home" -> when {
-                tag == "hero:play" || tag == "hero:watchlist" -> hero != null
+                tag.startsWith("hero:") -> tag in heroButtonTags()
                 tag.startsWith("wn:") -> continueItems.any { it.key == tag }
                 tag.startsWith("wl:") -> watchlistEntries.any { it.watchlistKey == tag }
                 tag.startsWith("folder:") -> folders.any { "folder:${it.id}" == tag }
                 tag.startsWith("app:") -> appRowItems().any { it.tag == tag }
                 tag.startsWith("prog:") -> channelPrograms.values.any { list -> list.any { it.tag == tag } }
-                tag == "manage_channels" -> channelEntries.isNotEmpty()
+                tag == "manage_channels" -> homeRows().any { it.id == "manage" }
                 else -> false
             }
             "channels" -> tag.startsWith("channels:") || tag == "nav:home"

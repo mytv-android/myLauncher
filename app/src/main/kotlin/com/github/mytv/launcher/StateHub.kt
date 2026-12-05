@@ -56,6 +56,9 @@ object StateHub {
     @Volatile
     var installProvider: (() -> JSONObject?)? = null
 
+    /** v4 §05：本机授权的状态，由 feature:widgets 提供。 */
+    var localAuthProvider: (() -> JSONObject?)? = null
+
     private val lock = Any()
     private var snapshot = LauncherSnapshot.EMPTY
     private val counters = Counters()
@@ -148,7 +151,8 @@ object StateHub {
             JSONObject()
                 .put("visible", state.heroVisible)
                 .put("index", state.heroIndex ?: JSONObject.NULL)
-                .put("key", state.heroKey ?: JSONObject.NULL),
+                .put("key", state.heroKey ?: JSONObject.NULL)
+                .put("kind", state.heroKind ?: JSONObject.NULL),
         )
         val rows = JSONArray()
         for (row in state.rows) {
@@ -168,10 +172,19 @@ object StateHub {
                 JSONObject()
                     .put("pkg", approval.packageName)
                     .put("channelKey", approval.channelKey)
-                    .put("state", approval.state),
+                    .put("state", approval.state)
+                    .put("reason", approval.reason ?: JSONObject.NULL),
             )
         }
         root.put("approvals", approvals)
+        root.put("permissions", JSONObject().put("tvListings", state.tvListingsGranted))
+        root.put(
+            "localAuth",
+            localAuthProvider?.invoke() ?: JSONObject()
+                .put("state", "idle")
+                .put("adbWasEnabled", JSONObject.NULL)
+                .put("keyPresent", false),
+        )
         root.put("widgets", widgetsProvider?.invoke() ?: JSONArray())
         root.put("watchlist", JSONArray(state.watchlist))
         root.put("hiddenApps", JSONArray(state.hiddenApps))

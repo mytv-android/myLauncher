@@ -2,6 +2,7 @@ package com.github.mytv.core.designsystem
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -28,7 +29,34 @@ fun Modifier.launcherFocusRing(focused: Boolean, shape: Shape): Modifier {
             drawSnappedRing(Color.Black, 2.dp, (-2).dp)
             drawSnappedRing(Color.White, 4.dp, 0.dp)
         } else {
-            drawShapeRing(shape, colors.value.focusRing, 3.dp, 1.5.dp)
+            // v4 §03：约 2dp 的浅色描边
+            drawShapeRing(shape, colors.value.focusRing, 2.dp, 1.dp)
+        }
+    }
+}
+
+/**
+ * 焦点光晕（v4 §03）：在项的外圈画一圈该项主色的柔光，相邻项不移动。
+ * 画在内容之下、超出自身边界，调用方不要在这一层裁剪。高对比焦点框开启时不画。
+ */
+@Composable
+fun Modifier.launcherFocusGlow(focused: Boolean, shape: Shape, color: Color, spread: Dp = 14.dp): Modifier {
+    if (!focused) return this
+    val highContrast = LocalHighContrastFocus.current
+    return drawBehind {
+        if (highContrast.value) return@drawBehind
+        val steps = 7
+        val spreadPx = spread.toPx()
+        for (i in steps downTo 1) {
+            val grow = spreadPx * i / steps
+            val outline = shape.createOutline(
+                Size(size.width + grow * 2, size.height + grow * 2),
+                layoutDirection,
+                this,
+            )
+            translate(-grow, -grow) {
+                drawOutline(outline, color.copy(alpha = 0.10f * (1f - (i - 1f) / steps)))
+            }
         }
     }
 }

@@ -1,7 +1,6 @@
 package com.github.mytv.feature.home
 
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
@@ -18,14 +17,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -35,72 +37,88 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
 import com.github.mytv.core.designsystem.AppIconSize
+import com.github.mytv.core.designsystem.CardHeight
 import com.github.mytv.core.designsystem.ContinueCardHeight
 import com.github.mytv.core.designsystem.ContinueCardWidth
 import com.github.mytv.core.designsystem.Glyphs
-import com.github.mytv.core.designsystem.LauncherGlyph
 import com.github.mytv.core.designsystem.LauncherCard
-import com.github.mytv.core.designsystem.LauncherCardFocused
 import com.github.mytv.core.designsystem.LauncherColors
+import com.github.mytv.core.designsystem.LauncherGlyph
 import com.github.mytv.core.designsystem.LauncherSurfaceContainerHigh
 import com.github.mytv.core.designsystem.LauncherWavyProgress
 import com.github.mytv.core.designsystem.LocalLauncherColors
 import com.github.mytv.core.designsystem.LocalRowRecompositionObserver
 import com.github.mytv.core.designsystem.LocalThemeTransitioning
-import com.github.mytv.core.designsystem.RowHeight
 import com.github.mytv.core.designsystem.RowLeft
-import com.github.mytv.core.designsystem.RowStride
 import com.github.mytv.core.designsystem.RowTop
-import com.github.mytv.core.designsystem.launcherDefaultSpatialSpec
-import com.github.mytv.core.designsystem.launcherFastSpatialSpec
+import com.github.mytv.core.designsystem.launcherFocusGlow
 import com.github.mytv.core.designsystem.launcherFocusRing
 import com.github.mytv.core.designsystem.rememberArtwork
-import com.github.mytv.core.designsystem.rememberCookieMorphShape
+import com.github.mytv.core.designsystem.rememberIconAccent
 import com.github.mytv.core.tvfocus.LocalTvFocus
 import com.github.mytv.core.tvfocus.TvFocusable
 import com.github.mytv.data.apps.AppEntry
 import com.github.mytv.data.apps.Folder
+import com.github.mytv.data.channels.ChannelProgram
 import com.github.mytv.data.channels.WatchNextEntry
-import kotlin.math.roundToInt
 import com.github.mytv.core.designsystem.R as DsR
 
+/** 选中与焦点按钮的浅色实心（与顶栏 Tab 一致）。 */
+private val ButtonLight = Color(0xFFE6F2FF)
+private val ButtonInk = Color(0xFF000005)
+
+/** 行标题的灰色（官方图）。 */
+private val RowTitleGray = Color(0xFFB9B7BE)
+
+/** 卡片之间的间距；应用行步长 96 = 76 + 20。 */
+private val ItemGap = 20.dp
+
+/**
+ * 主页（v4 §03）：
+ * - Hero 永不隐藏：有内容时是精选，没有时是「此刻」卡；按钮与页码点只在焦点进入 Hero 时出现；
+ * - 第一行标题 y 287，卡片顶 y 314；应用行排第二；
+ * - 第三行起是浏览态：焦点行卡片顶 y 236，顶部显示信息头。
+ */
 @Composable
 fun HomeScreen(
     enabled: Boolean,
     heroItems: List<HeroItem>,
     heroIndex: Int,
     heroInWatchlist: Boolean,
+    moment: MomentHero?,
     rows: List<HomeRowData>,
     appOf: (String) -> AppEntry?,
     onPlayHero: () -> Unit,
     onToggleWatchlist: () -> Unit,
+    onOpenRecent: () -> Unit,
+    onAmbient: () -> Unit,
     onNextClick: (WatchNextEntry) -> Unit,
     onAppClick: (AppEntry) -> Unit,
     onAppLongClick: (AppEntry, String) -> Unit,
     onFolderClick: (Folder, List<AppEntry>) -> Unit,
     onFolderLongClick: (Folder) -> Unit,
-    onProgramClick: (com.github.mytv.data.channels.ChannelProgram) -> Unit,
-    onProgramLongClick: (com.github.mytv.data.channels.ChannelProgram) -> Unit,
+    onProgramClick: (ChannelProgram) -> Unit,
+    onProgramLongClick: (ChannelProgram) -> Unit,
     onManageChannels: () -> Unit,
     forceHero: Boolean = false,
     widgetRow: (@Composable (Modifier) -> Unit)? = null,
@@ -109,39 +127,57 @@ fun HomeScreen(
     val focus = LocalTvFocus.current
     val focusTag = focus.current?.tag
     val density = LocalDensity.current
-    val focusedRow = rows.indexOfFirst { row -> row.items.any { it.tag == focusTag } }
-    val rowMode = !forceHero && focusedRow >= 0
-    val heroShown = heroItems.isNotEmpty() && !rowMode
-    val scrollTarget = when {
-        rowMode -> with(density) { (RowStride * focusedRow).roundToPx() }
-        // Hero 展开：第一行露在 Hero 下方（y 392），其余行在屏幕外
-        heroShown -> with(density) { (RowTop - HeroRowsTop).roundToPx() }
-        else -> 0
+    val layout = homeLayout(rows, focusTag, forceHero)
+    val heroFocused = !forceHero && focusTag?.startsWith("hero:") == true
+    val hasHero = heroItems.isNotEmpty() || moment != null
+
+    // 各行的 y：Hero 态第一行标题在 287；浏览态焦点行卡片顶在 236
+    val firstRowY = if (layout.browse) {
+        var above = 0f
+        for (i in 0 until layout.focusedRow) above += rowHeight(rows[i]) + ROW_GAP
+        RowTop.value - rowContentTop(rows[layout.focusedRow]) - above
+    } else {
+        (if (hasHero) HERO_FIRST_ROW_Y else RowTop.value - rowContentTop(rows.firstOrNull() ?: HomeRowData("", "", emptyList()))) -
+            layout.lift
     }
-    val scroll = animateIntAsState(targetValue = scrollTarget, animationSpec = tween(320))
+    val rowsY = animateIntAsState(
+        targetValue = with(density) { firstRowY.dp.roundToPx() },
+        animationSpec = tween(320),
+        label = "rowsY",
+    )
     val heroAlpha by animateFloatAsState(
-        targetValue = if (rowMode) 0f else 1f,
+        targetValue = if (layout.browse) 0f else 1f,
         animationSpec = tween(320),
         label = "heroAlpha",
     )
+    val heroLift by animateFloatAsState(
+        targetValue = if (layout.browse) 120f else layout.lift,
+        animationSpec = tween(320),
+        label = "heroLift",
+    )
 
     Box(modifier = modifier.fillMaxSize()) {
-        HeroPanel(
-            items = heroItems,
-            index = heroIndex,
-            inWatchlist = heroInWatchlist,
-            // 行内时 Hero 透明但按钮仍可接收焦点请求：BACK 链 行 → Hero → 顶栏（§09）
-            enabled = enabled,
-            onPlay = onPlayHero,
-            onToggleWatchlist = onToggleWatchlist,
-            modifier = Modifier
-                .zIndex(if (rowMode) 0f else 1f)
-                .graphicsLayer {
+        if (hasHero) {
+            HeroPanel(
+                items = heroItems,
+                index = heroIndex,
+                inWatchlist = heroInWatchlist,
+                moment = moment,
+                focused = heroFocused,
+                // 浏览态时 Hero 透明但按钮仍可接收焦点请求：BACK 链 行 → Hero → 顶栏（§09）
+                enabled = enabled,
+                appOf = appOf,
+                onPlay = onPlayHero,
+                onToggleWatchlist = onToggleWatchlist,
+                onOpenRecent = onOpenRecent,
+                onAmbient = onAmbient,
+                modifier = Modifier.graphicsLayer {
                     alpha = heroAlpha
-                    translationY = (heroAlpha - 1f) * 28.dp.toPx()
+                    translationY = -heroLift.dp.toPx()
                 },
-        )
-        if (rowMode) {
+            )
+        }
+        if (layout.browse) {
             Box(
                 Modifier
                     .fillMaxWidth()
@@ -150,30 +186,28 @@ fun HomeScreen(
             )
             InfoHeader(focusTag, rows, appOf)
         }
-        Box(
+        Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(top = RowTop)
-                .clipToBounds(),
+                .fillMaxWidth()
+                .wrapContentHeight(Alignment.Top, unbounded = true)
+                .offset { IntOffset(0, rowsY.value) },
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .wrapContentHeight(Alignment.Top, unbounded = true)
-                    .offset { IntOffset(0, -scroll.value) },
-            ) {
-                for (row in rows) {
+            rows.forEachIndexed { index, row ->
+                // 浏览态里焦点行之上的行淡出
+                val rowAlpha by animateFloatAsState(
+                    targetValue = if (layout.browse && index < layout.focusedRow) 0f else 1f,
+                    animationSpec = tween(260),
+                    label = "rowAlpha",
+                )
+                Box(Modifier.graphicsLayer { alpha = rowAlpha }) {
                     if (row.id == "widgets" && widgetRow != null) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(RowHeight)
-                                .testTag("row:${row.id}"),
-                        ) {
+                        Column(modifier = Modifier.fillMaxWidth().height(rowHeight(row).dp)) {
+                            RowTitle(row)
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(146.dp),
+                                    .height(146.dp)
+                                    .testTag("row:${row.id}"),
                             ) {
                                 widgetRow(Modifier.padding(start = RowLeft))
                             }
@@ -183,6 +217,7 @@ fun HomeScreen(
                             row = row,
                             enabled = enabled,
                             focusTag = focusTag,
+                            appOf = appOf,
                             onNextClick = onNextClick,
                             onAppClick = onAppClick,
                             onAppLongClick = onAppLongClick,
@@ -193,13 +228,35 @@ fun HomeScreen(
                             onManageChannels = onManageChannels,
                         )
                     }
-                    Spacer(Modifier.height(16.dp))
                 }
+                Spacer(Modifier.height(ROW_GAP.dp))
             }
         }
     }
 }
 
+@Composable
+private fun RowTitle(row: HomeRowData) {
+    if (row.id == "manage") return
+    val title = when (row.id) {
+        "continue" -> stringResource(DsR.string.row_continue)
+        "watchlist" -> stringResource(DsR.string.row_watchlist)
+        "apps" -> stringResource(DsR.string.row_apps)
+        else -> row.title
+    }
+    Text(
+        text = title,
+        color = RowTitleGray,
+        fontSize = 14.sp,
+        fontWeight = FontWeight.Medium,
+        maxLines = 1,
+        modifier = Modifier
+            .padding(start = RowLeft)
+            .height(27.dp),
+    )
+}
+
+/** 浏览态的信息头（y 56）：来源、标题、标签与简介。 */
 @Composable
 private fun InfoHeader(
     focusTag: String?,
@@ -236,7 +293,7 @@ private fun InfoHeader(
     val colors = LocalLauncherColors.current.value
     Column(
         modifier = Modifier
-            .padding(start = RowLeft, top = 86.dp)
+            .padding(start = RowLeft, top = 56.dp)
             .width(560.dp)
             .testTag("info"),
     ) {
@@ -244,18 +301,18 @@ private fun InfoHeader(
         Text(
             text = shownTitle,
             color = colors.onSurface,
-            fontSize = 30.sp,
-            lineHeight = 34.sp,
-            fontWeight = FontWeight.ExtraBold,
-            maxLines = 1,
+            fontSize = 34.sp,
+            lineHeight = 40.sp,
+            fontWeight = FontWeight.Normal,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 6.dp),
+            modifier = Modifier.padding(top = 8.dp),
         )
         meta?.takeIf { it.isNotBlank() }?.let {
             Text(
                 text = it,
                 color = colors.onSurfaceVariant,
-                fontSize = 12.5.sp,
+                fontSize = 14.sp,
                 maxLines = 1,
                 modifier = Modifier.padding(top = 6.dp),
             )
@@ -264,8 +321,8 @@ private fun InfoHeader(
             Text(
                 text = it,
                 color = colors.onSurfaceVariant,
-                fontSize = 13.sp,
-                lineHeight = 20.sp,
+                fontSize = 14.sp,
+                lineHeight = 21.sp,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
@@ -282,25 +339,24 @@ private fun SourceLine(text: String?, badge: android.graphics.Bitmap?, colors: L
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.height(20.dp),
+        modifier = Modifier.height(22.dp),
     ) {
         if (badge != null) {
             Image(
-                bitmap = badge.asImageBitmap(),
+                bitmap = remember(badge) { badge.asImageBitmap() },
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .size(20.dp)
-                    .clip(CircleShape),
+                    .size(22.dp)
+                    .clip(RoundedCornerShape(6.dp)),
             )
         }
         if (!text.isNullOrBlank()) {
             Text(
                 text = text,
-                color = colors.onSurfaceVariant,
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.25.sp,
+                color = colors.onSurface,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -314,54 +370,70 @@ private fun programMeta(genre: String?, releaseDate: String?): String =
         releaseDate?.trim()?.takeIf { it.isNotEmpty() },
     ).joinToString(" · ")
 
-/** Hero 展开时内容行的顶部（原型 layout()：hero 模式 translateY 392）。 */
-internal val HeroRowsTop = 392.dp
+/** Hero 文字块的底边（y 265）；按钮行（高 32）出现时文字块上移 46。 */
+private const val HERO_TEXT_BOTTOM = 265f
+private const val HERO_BUTTON_SHIFT = 46f
 
 @Composable
 private fun HeroPanel(
     items: List<HeroItem>,
     index: Int,
     inWatchlist: Boolean,
+    moment: MomentHero?,
+    focused: Boolean,
     enabled: Boolean,
+    appOf: (String) -> AppEntry?,
     onPlay: () -> Unit,
     onToggleWatchlist: () -> Unit,
+    onOpenRecent: () -> Unit,
+    onAmbient: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val hero = items.getOrNull(index) ?: return
-    val colors = LocalLauncherColors.current.value
+    val hero = items.getOrNull(index)
+    val reveal by animateFloatAsState(
+        targetValue = if (focused) 1f else 0f,
+        animationSpec = tween(400),
+        label = "heroReveal",
+    )
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(HeroRowsTop)
+            .height(HERO_TEXT_BOTTOM.dp)
             .testTag("hero"),
     ) {
-        Column(
+        // 文字块：底边 265，按钮出现时上移 46
+        Box(
             modifier = Modifier
-                .padding(start = RowLeft, top = 98.dp)
-                .width(500.dp),
+                .align(Alignment.BottomStart)
+                .padding(start = RowLeft)
+                .graphicsLayer { translationY = -HERO_BUTTON_SHIFT.dp.toPx() * reveal },
         ) {
-            Crossfade(
-                targetState = hero,
-                animationSpec = tween(320),
-                label = "heroText",
-            ) { item ->
-                HeroText(item, colors)
+            if (hero != null) {
+                Crossfade(targetState = hero, animationSpec = tween(320), label = "heroText") { item ->
+                    HeroText(item, appOf)
+                }
+            } else if (moment != null) {
+                MomentText(moment)
             }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .padding(top = 20.dp)
-                    .height(48.dp),
-            ) {
+        }
+        // 按钮行 y 233–265，页码点在同一行右对齐 x 902；焦点不在 Hero 时透明（仍可接收焦点请求）
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .height(32.dp)
+                .padding(start = RowLeft, end = RowLeft)
+                .graphicsLayer { alpha = reveal },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (hero != null) {
                 HeroButton(
                     tag = "hero:play",
                     label = stringResource(
                         if (hero.entry.playbackPositionMillis > 0) DsR.string.hero_resume else DsR.string.hero_play,
                     ),
                     glyph = Glyphs.PLAY,
-                    primary = true,
-                    colors = colors,
                     enabled = enabled,
                     onClick = onPlay,
                 )
@@ -371,31 +443,37 @@ private fun HeroPanel(
                         if (inWatchlist) DsR.string.hero_watchlist_added else DsR.string.hero_watchlist,
                     ),
                     glyph = if (inWatchlist) Glyphs.CHECK else Glyphs.PLUS,
-                    primary = false,
-                    colors = colors,
                     enabled = enabled,
                     onClick = onToggleWatchlist,
                 )
+            } else if (moment != null) {
+                val label = moment.openLabel
+                if (label != null) {
+                    HeroButton(
+                        tag = "hero:open",
+                        label = stringResource(R.string.hero_open, label),
+                        glyph = Glyphs.PLAY,
+                        enabled = enabled,
+                        onClick = onOpenRecent,
+                    )
+                }
+                HeroButton(
+                    tag = "hero:ambient",
+                    label = stringResource(R.string.hero_ambient),
+                    glyph = Glyphs.AMBIENT,
+                    enabled = enabled,
+                    onClick = onAmbient,
+                )
             }
+            Spacer(Modifier.weight(1f))
             if (items.size > 1) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(top = 18.dp),
-                ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items.forEachIndexed { i, _ ->
-                        val on = i == index
-                        val width by animateDpAsState(
-                            targetValue = if (on) 28.dp else 8.dp,
-                            animationSpec = launcherDefaultSpatialSpec(),
-                            label = "heroDot",
-                        )
                         Box(
                             modifier = Modifier
-                                .width(width)
-                                .height(8.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(if (on) colors.onSurface else colors.onSurface.copy(alpha = 0.32f)),
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(if (i == index) Color.White else Color.White.copy(alpha = 0.38f)),
                         )
                     }
                 }
@@ -404,50 +482,112 @@ private fun HeroPanel(
     }
 }
 
+private val HeroShadow = TextStyle(
+    shadow = Shadow(color = Color(0x55000000), offset = Offset(0f, 2f), blurRadius = 18f),
+)
+
+/** 精选：标志（应用图标 + 名称）→ 44sp 常规字重标题（最多两行）→「标签 | 简介」一行。 */
 @Composable
-private fun HeroText(item: HeroItem, colors: LauncherColors) {
-    var titleLines by remember(item.key) { mutableIntStateOf(1) }
+private fun HeroText(item: HeroItem, appOf: (String) -> AppEntry?) {
+    val app = appOf(item.entry.packageName)
+    val tag = if (item.fromChannel) item.source else stringResource(DsR.string.row_continue)
+    val description = item.entry.description?.takeIf { it.isNotBlank() }
+        ?: if (item.fromChannel) programMeta(item.genre, item.releaseDate) else watchSubtitle(item.entry)
     Column {
-        SourceLine(item.source, item.badge, colors)
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(22.dp)) {
+            val icon = app?.icon ?: item.badge
+            if (icon != null) {
+                Image(
+                    bitmap = remember(icon) { icon.asImageBitmap() },
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(RoundedCornerShape(6.dp)),
+                )
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(
+                text = app?.label ?: item.source,
+                color = Color.White,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                style = HeroShadow,
+            )
+        }
         Text(
             text = item.entry.title,
-            color = colors.onSurface,
-            fontSize = 48.sp,
-            lineHeight = 51.sp,
-            fontWeight = FontWeight.ExtraBold,
-            letterSpacing = 0.48.sp,
-            style = TextStyle(
-                shadow = Shadow(color = Color(0x40000000), offset = Offset(0f, 2f), blurRadius = 24f),
-            ),
+            color = Color.White,
+            fontSize = 44.sp,
+            lineHeight = 49.sp,
+            fontWeight = FontWeight.Normal,
+            style = HeroShadow,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            onTextLayout = { titleLines = it.lineCount },
-            modifier = Modifier.padding(top = 10.dp),
+            modifier = Modifier
+                .padding(top = 10.dp, bottom = 8.dp)
+                .width(560.dp),
         )
-        val meta = if (item.fromChannel) programMeta(item.genre, item.releaseDate) else watchSubtitle(item.entry)
-        if (meta.isNotBlank()) {
+        HeroLine(tag = tag, description = description)
+    }
+}
+
+@Composable
+private fun HeroLine(tag: String?, description: String?) {
+    Row(
+        modifier = Modifier
+            .widthIn(max = 780.dp)
+            .height(24.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (!tag.isNullOrBlank()) {
             Text(
-                text = meta,
-                color = colors.onSurfaceVariant,
-                fontSize = 12.5.sp,
+                text = tag,
+                color = Color.White,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Medium,
                 maxLines = 1,
-                modifier = Modifier.padding(top = 10.dp),
+                style = HeroShadow,
             )
         }
-        item.entry.description?.takeIf { it.isNotBlank() }?.let {
-            Text(
-                text = it,
-                color = colors.onSurfaceVariant,
-                fontSize = 14.sp,
-                lineHeight = 22.sp,
-                // 标题占两行时描述只留一行，按钮与指示点不压到第一行内容
-                maxLines = if (titleLines >= 2) 1 else 2,
-                overflow = TextOverflow.Ellipsis,
+        if (!tag.isNullOrBlank() && !description.isNullOrBlank()) {
+            Box(
                 modifier = Modifier
-                    .padding(top = 12.dp)
-                    .width(450.dp),
+                    .padding(horizontal = 12.dp)
+                    .width(1.5.dp)
+                    .height(22.dp)
+                    .background(Color.White.copy(alpha = 0.7f)),
             )
         }
+        if (!description.isNullOrBlank()) {
+            Text(
+                text = description,
+                color = Color.White,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = HeroShadow,
+            )
+        }
+    }
+}
+
+/** 「此刻」卡：64sp 细体时钟，下面一行日期 · 农历 · 天气。 */
+@Composable
+private fun MomentText(moment: MomentHero) {
+    Column {
+        Text(
+            text = moment.clock,
+            color = Color.White,
+            fontSize = 64.sp,
+            lineHeight = 64.sp,
+            fontWeight = FontWeight.Light,
+            style = HeroShadow.copy(fontFeatureSettings = "tnum"),
+            modifier = Modifier.padding(bottom = 12.dp),
+        )
+        HeroLine(tag = null, description = moment.dateLine)
     }
 }
 
@@ -456,51 +596,30 @@ private fun HeroButton(
     tag: String,
     label: String,
     glyph: String,
-    primary: Boolean,
-    colors: LauncherColors,
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
+    val shape = RoundedCornerShape(16.dp)
     TvFocusable(
         tag = tag,
         enabled = enabled,
-        scaleOnFocus = 1.05f,
-        shape = RoundedCornerShape(23.dp),
+        scaleOnFocus = 1.06f,
+        shape = shape,
         onClick = onClick,
     ) { focused ->
-        val radius by animateDpAsState(
-            targetValue = if (focused) 14.dp else 23.dp,
-            animationSpec = launcherFastSpatialSpec(),
-            label = "buttonRadius",
-        )
-        val horizontal by animateDpAsState(
-            targetValue = if (focused) 30.dp else 20.dp,
-            animationSpec = launcherDefaultSpatialSpec(),
-            label = "buttonPadding",
-        )
-        val background = when {
-            primary -> colors.primary
-            focused -> colors.onSurface
-            else -> colors.onSurface.copy(alpha = 0.15f)
-        }
-        val foreground = when {
-            primary -> colors.onPrimary
-            focused -> colors.surface
-            else -> colors.onSurface
-        }
-        val shape = RoundedCornerShape(radius)
+        val foreground = if (focused) ButtonInk else Color.White
         Row(
             modifier = Modifier
-                .height(46.dp)
+                .height(32.dp)
                 .clip(shape)
-                .background(background)
+                .background(if (focused) ButtonLight else Color.White.copy(alpha = 0.18f))
                 .launcherFocusRing(focused, shape)
-                .padding(horizontal = horizontal),
+                .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            LauncherGlyph(path = glyph, color = foreground, size = 18.dp)
-            Text(text = label, color = foreground, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+            LauncherGlyph(path = glyph, color = foreground, size = 16.dp)
+            Text(text = label, color = foreground, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
     }
 }
@@ -510,13 +629,14 @@ private fun HomeRow(
     row: HomeRowData,
     enabled: Boolean,
     focusTag: String?,
+    appOf: (String) -> AppEntry?,
     onNextClick: (WatchNextEntry) -> Unit,
     onAppClick: (AppEntry) -> Unit,
     onAppLongClick: (AppEntry, String) -> Unit,
     onFolderClick: (Folder, List<AppEntry>) -> Unit,
     onFolderLongClick: (Folder) -> Unit,
-    onProgramClick: (com.github.mytv.data.channels.ChannelProgram) -> Unit,
-    onProgramLongClick: (com.github.mytv.data.channels.ChannelProgram) -> Unit,
+    onProgramClick: (ChannelProgram) -> Unit,
+    onProgramLongClick: (ChannelProgram) -> Unit,
     onManageChannels: () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -525,17 +645,8 @@ private fun HomeRow(
     SideEffect {
         if (transitioning.value) observer?.invoke()
     }
-    val gap = if (row.id == "apps") 18.dp else 16.dp
+    val gap = ItemGap
     val focusedIndex = row.items.indexOfFirst { it.tag == focusTag }
-    var before = 0f
-    if (focusedIndex > 0) {
-        for (i in 0 until focusedIndex) {
-            before += itemWidth(row.items[i]) + gap.value
-        }
-    }
-    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
-    val isChannelRow = row.id.startsWith("ch:")
-    val screenPx = with(density) { configuration.screenWidthDp.dp.roundToPx() }
     val starts = FloatArray(row.items.size)
     val widths = FloatArray(row.items.size)
     run {
@@ -546,19 +657,15 @@ private fun HomeRow(
             acc += widths[i] + gap.value
         }
     }
-    var channelScroll by androidx.compose.runtime.remember(row.id) {
-        androidx.compose.runtime.mutableIntStateOf(0)
-    }
+    val before = if (focusedIndex > 0) starts[focusedIndex] else 0f
+    val configuration = LocalConfiguration.current
+    val isChannelRow = row.id.startsWith("ch:")
+    val screenPx = with(density) { configuration.screenWidthDp.dp.roundToPx() }
+    var channelScroll by remember(row.id) { mutableIntStateOf(0) }
     val target = if (isChannelRow && row.items.isNotEmpty()) {
+        // 频道行：焦点项保持在屏内即可，不贴左
         val marginPx = with(density) { RowLeft.roundToPx() }
-        val totalPx = with(density) {
-            var sum = 0f
-            row.items.forEachIndexed { i, item ->
-                sum += itemWidth(item)
-                if (i < row.items.lastIndex) sum += gap.value
-            }
-            sum.dp.roundToPx()
-        }
+        val totalPx = with(density) { (starts.last() + widths.last()).dp.roundToPx() }
         val focusItem = row.items.getOrNull(focusedIndex) ?: row.items.first()
         val itemPx = with(density) { itemWidth(focusItem).dp.roundToPx() }
         val startPx = with(density) { before.dp.roundToPx() }
@@ -573,39 +680,22 @@ private fun HomeRow(
         }
         want.coerceIn(maxScroll, marginPx)
     } else {
+        // 其他行：焦点项贴在左边距（D107）
         with(density) { (RowLeft - before.dp).roundToPx() }
     }
-    androidx.compose.runtime.LaunchedEffect(target) {
+    LaunchedEffect(target) {
         if (isChannelRow) channelScroll = target
     }
-    val offset = animateIntAsState(targetValue = target, animationSpec = tween(260))
+    val offset = animateIntAsState(targetValue = target, animationSpec = tween(260), label = "rowScroll")
+    val contentHeight = (rowHeight(row) - rowContentTop(row)).dp
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(RowHeight)
-            .testTag("row:${row.id}"),
-    ) {
-        val title = when (row.id) {
-            "continue" -> androidx.compose.ui.res.stringResource(DsR.string.row_continue)
-            "watchlist" -> androidx.compose.ui.res.stringResource(DsR.string.row_watchlist)
-            "apps" -> androidx.compose.ui.res.stringResource(DsR.string.row_apps)
-            else -> row.title
-        }
-        Text(
-            text = title,
-            color = Color(0xFFDAD6E0),
-            fontSize = 18.sp,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier
-                .padding(start = RowLeft)
-                .height(28.dp),
-        )
+    Column(modifier = Modifier.fillMaxWidth().height(rowHeight(row).dp)) {
+        RowTitle(row)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(146.dp)
-                .clipToBounds(),
+                .height(contentHeight)
+                .testTag("row:${row.id}"),
         ) {
             Row(
                 modifier = Modifier
@@ -617,55 +707,54 @@ private fun HomeRow(
                 row.items.forEachIndexed { index, item ->
                     val itemStart = with(density) { starts[index].dp.roundToPx() } + target
                     val itemEnd = itemStart + with(density) { widths[index].dp.roundToPx() }
-                    val fullyVisible = item.tag == focusTag ||
-                        (itemStart >= 0 && itemEnd <= screenPx)
+                    val fullyVisible = item.tag == focusTag || (itemStart >= 0 && itemEnd <= screenPx)
                     Box(Modifier.alpha(if (fullyVisible) 1f else 0f)) {
-                    when (item) {
-                        is HomeItem.Next -> NextCard(
-                            entry = item.entry,
-                            inWatchlist = item.inWatchlist,
-                            tag = item.tag,
-                            rowId = row.id,
-                            index = index,
-                            enabled = enabled,
-                            onClick = { onNextClick(item.entry) },
-                        )
-                        is HomeItem.App -> AppTile(
-                            app = item.app,
-                            tag = item.tag,
-                            rowId = row.id,
-                            index = index,
-                            enabled = enabled,
-                            showLabelWhenFocused = true,
-                            onClick = { onAppClick(item.app) },
-                            onLongClick = { onAppLongClick(item.app, row.id) },
-                        )
-                        is HomeItem.FolderTile -> FolderTile(
-                            folder = item.folder,
-                            apps = item.apps,
-                            tag = item.tag,
-                            rowId = row.id,
-                            index = index,
-                            enabled = enabled,
-                            onClick = { onFolderClick(item.folder, item.apps) },
-                            onLongClick = { onFolderLongClick(item.folder) },
-                        )
-                        is HomeItem.Program -> ProgramCard(
-                            program = item.program,
-                            rowId = row.id,
-                            index = index,
-                            enabled = enabled,
-                            onClick = { onProgramClick(item.program) },
-                            onLongClick = { onProgramLongClick(item.program) },
-                        )
-                        is HomeItem.ManageChannels -> ManageChannelsCard(
-                            rowId = row.id,
-                            index = index,
-                            enabled = enabled,
-                            onClick = onManageChannels,
-                        )
-                        is HomeItem.Widget -> Unit
-                    }
+                        when (item) {
+                            is HomeItem.Next -> NextCard(
+                                entry = item.entry,
+                                tag = item.tag,
+                                rowId = row.id,
+                                index = index,
+                                enabled = enabled,
+                                onClick = { onNextClick(item.entry) },
+                            )
+                            is HomeItem.App -> AppTile(
+                                app = item.app,
+                                tag = item.tag,
+                                rowId = row.id,
+                                index = index,
+                                enabled = enabled,
+                                showLabelWhenFocused = true,
+                                onClick = { onAppClick(item.app) },
+                                onLongClick = { onAppLongClick(item.app, row.id) },
+                            )
+                            is HomeItem.FolderTile -> FolderTile(
+                                folder = item.folder,
+                                apps = item.apps,
+                                tag = item.tag,
+                                rowId = row.id,
+                                index = index,
+                                enabled = enabled,
+                                onClick = { onFolderClick(item.folder, item.apps) },
+                                onLongClick = { onFolderLongClick(item.folder) },
+                            )
+                            is HomeItem.Program -> ProgramCard(
+                                program = item.program,
+                                accentPkg = appOf(item.program.packageName)?.icon,
+                                rowId = row.id,
+                                index = index,
+                                enabled = enabled,
+                                onClick = { onProgramClick(item.program) },
+                                onLongClick = { onProgramLongClick(item.program) },
+                            )
+                            is HomeItem.ManageChannels -> ManageChannelsPill(
+                                rowId = row.id,
+                                index = index,
+                                enabled = enabled,
+                                onClick = onManageChannels,
+                            )
+                            is HomeItem.Widget -> Unit
+                        }
                     }
                 }
             }
@@ -676,14 +765,18 @@ private fun HomeRow(
 private fun itemWidth(item: HomeItem): Float = when (item) {
     is HomeItem.Next -> ContinueCardWidth.value
     is HomeItem.App, is HomeItem.FolderTile -> AppIconSize.value
-    is HomeItem.Program -> 144f * item.program.widthRatio
-    is HomeItem.ManageChannels -> 220f
+    is HomeItem.Program -> CardHeight.value * item.program.widthRatio
+    is HomeItem.ManageChannels -> 120f
     is HomeItem.Widget -> 236f
 }
 
+/** 宽卡的焦点放大：每边放大 10dp（153 宽为 1.13 倍）。 */
+private fun cardScale(width: Float): Float = 1f + 20f / width.coerceAtLeast(40f)
+
 @Composable
 private fun ProgramCard(
-    program: com.github.mytv.data.channels.ChannelProgram,
+    program: ChannelProgram,
+    accentPkg: android.graphics.Bitmap?,
     rowId: String,
     index: Int,
     enabled: Boolean,
@@ -691,27 +784,29 @@ private fun ProgramCard(
     onLongClick: () -> Unit,
 ) {
     val colors = LocalLauncherColors.current.value
-    val width = (144f * program.widthRatio).dp
+    val widthValue = CardHeight.value * program.widthRatio
+    val shape = RoundedCornerShape(12.dp)
+    val glow = rememberIconAccent(accentPkg, colors.primary)
     TvFocusable(
         tag = program.tag,
         rowId = rowId,
         index = index,
         enabled = enabled,
-        scaleOnFocus = 1.06f,
-        shape = RoundedCornerShape(12.dp),
+        scaleOnFocus = cardScale(widthValue),
+        shape = shape,
         onClick = onClick,
         onLongClick = onLongClick,
     ) { focused ->
-        val shape = RoundedCornerShape(if (focused) 18.dp else 12.dp)
         Box(
             modifier = Modifier
-                .width(width)
-                .height(144.dp)
+                .width(widthValue.dp)
+                .height(CardHeight)
+                .launcherFocusGlow(focused, shape, glow)
                 .clip(shape)
                 .background(colors.primaryContainer)
                 .launcherFocusRing(focused, shape),
         ) {
-            val art = rememberArtwork(program.posterArtUri, 480, 480)
+            val art = rememberArtwork(program.posterArtUri, 480, 270)
             if (art != null) {
                 Image(
                     bitmap = art,
@@ -723,61 +818,64 @@ private fun ProgramCard(
                 Text(
                     text = program.title,
                     color = colors.onPrimaryContainer,
-                    fontSize = 15.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.align(Alignment.Center).padding(12.dp),
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(10.dp),
                 )
             }
             if (program.isChannel) {
                 Text(
-                    text = androidx.compose.ui.res.stringResource(DsR.string.live_badge),
+                    text = stringResource(DsR.string.live_badge),
                     color = Color.White,
-                    fontSize = 12.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(8.dp)
-                        .clip(RoundedCornerShape(6.dp))
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(5.dp))
                         .background(Color(0xCCD32F2F))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                        .padding(horizontal = 5.dp, vertical = 1.dp),
                 )
             }
         }
     }
 }
 
+/** 管理频道：所有行之后一个 32dp 高的小胶囊（v4 §03）。 */
 @Composable
-private fun ManageChannelsCard(
+private fun ManageChannelsPill(
     rowId: String,
     index: Int,
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
+    val shape = RoundedCornerShape(16.dp)
     TvFocusable(
         tag = "manage_channels",
         rowId = rowId,
         index = index,
         enabled = enabled,
-        scaleOnFocus = 1.04f,
-        shape = RoundedCornerShape(14.dp),
+        scaleOnFocus = 1.06f,
+        shape = shape,
         onClick = onClick,
     ) { focused ->
-        val shape = RoundedCornerShape(14.dp)
         Box(
             modifier = Modifier
-                .width(220.dp)
-                .height(56.dp)
+                .height(32.dp)
                 .clip(shape)
-                .background(if (focused) LauncherCardFocused else LauncherCard)
-                .launcherFocusRing(focused, shape),
+                .background(if (focused) ButtonLight else Color.White.copy(alpha = 0.14f))
+                .launcherFocusRing(focused, shape)
+                .padding(horizontal = 16.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = androidx.compose.ui.res.stringResource(DsR.string.manage_channels),
-                color = Color.White,
-                fontSize = 16.sp,
+                text = stringResource(DsR.string.manage_channels),
+                color = if (focused) ButtonInk else Color.White,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
             )
         }
@@ -787,7 +885,6 @@ private fun ManageChannelsCard(
 @Composable
 private fun NextCard(
     entry: WatchNextEntry,
-    inWatchlist: Boolean,
     tag: String,
     rowId: String,
     index: Int,
@@ -795,91 +892,74 @@ private fun NextCard(
     onClick: () -> Unit,
 ) {
     val colors = LocalLauncherColors.current.value
+    val shape = RoundedCornerShape(12.dp)
     TvFocusable(
         tag = tag,
         rowId = rowId,
         index = index,
         enabled = enabled,
-        scaleOnFocus = 1.1f,
-        shape = RoundedCornerShape(16.dp),
+        scaleOnFocus = cardScale(ContinueCardWidth.value),
+        shape = shape,
         onClick = onClick,
     ) { focused ->
-        val radius by animateDpAsState(
-            targetValue = if (focused) 24.dp else 16.dp,
-            animationSpec = launcherFastSpatialSpec(),
-            label = "cardRadius",
-        )
-        val shape = RoundedCornerShape(radius)
-        Column(modifier = Modifier.width(ContinueCardWidth)) {
-            val art = rememberArtwork(entry.posterArtUri, 400, 225)
-            Box(
-                modifier = Modifier
-                    .width(ContinueCardWidth)
-                    .height(ContinueCardHeight)
-                    .clip(shape)
-                    .background(if (focused) LauncherCardFocused else LauncherCard)
-                    .launcherFocusRing(focused, shape),
-            ) {
-                if (art != null) {
-                    Image(
-                        bitmap = art,
-                        contentDescription = null,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(Color.Transparent, Color(0x99000000)),
-                                ),
-                            ),
-                    )
-                }
+        val art = rememberArtwork(entry.posterArtUri, 400, 225)
+        Box(
+            modifier = Modifier
+                .width(ContinueCardWidth)
+                .height(ContinueCardHeight)
+                .launcherFocusGlow(focused, shape, colors.primary)
+                .clip(shape)
+                .background(LauncherCard)
+                .launcherFocusRing(focused, shape),
+        ) {
+            if (art != null) {
+                Image(
+                    bitmap = art,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to Color(0x99000000))),
+                )
+            } else {
                 Text(
                     text = entry.title,
                     color = Color.White,
-                    fontSize = 14.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(start = 12.dp, end = 12.dp, bottom = 16.dp),
-                )
-                val progress = if (entry.durationMillis > 0) {
-                    (entry.playbackPositionMillis.toFloat() / entry.durationMillis).coerceIn(0f, 1f)
-                } else {
-                    0f
-                }
-                LauncherWavyProgress(
-                    progress = progress,
-                    color = colors.primary,
-                    trackColor = Color(0x55FFFFFF),
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth()
-                        .padding(horizontal = 6.dp)
-                        .height(10.dp),
+                        .align(Alignment.TopStart)
+                        .padding(start = 10.dp, end = 10.dp, top = 8.dp),
                 )
             }
-            if (focused) {
-                Text(
-                    text = watchSubtitle(entry),
-                    color = Color(0xFFDAD6E0),
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .width(ContinueCardWidth)
-                        .padding(top = 4.dp),
-                )
+            val progress = if (entry.durationMillis > 0) {
+                (entry.playbackPositionMillis.toFloat() / entry.durationMillis).coerceIn(0f, 1f)
+            } else {
+                0f
             }
+            LauncherWavyProgress(
+                progress = progress,
+                color = colors.primary,
+                trackColor = Color(0x55FFFFFF),
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .padding(start = 8.dp, end = 8.dp, bottom = 4.dp)
+                    .height(8.dp),
+            )
         }
     }
 }
 
+/**
+ * 应用圆形图标（v4 §03）：直径 76，焦点以中心放大 1.16 倍，加浅色描边和应用主色的光晕，
+ * 名称写在焦点项下方；保持圆形，不再变形。
+ */
 @Composable
 fun AppTile(
     app: AppEntry,
@@ -892,23 +972,19 @@ fun AppTile(
     onLongClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
+    val colors = LocalLauncherColors.current.value
+    val glow = rememberIconAccent(app.icon, colors.primary)
     TvFocusable(
         tag = tag,
         rowId = rowId,
         index = index,
         enabled = enabled,
-        scaleOnFocus = 1.12f,
+        scaleOnFocus = 1.16f,
         shape = CircleShape,
         onClick = onClick,
         onLongClick = onLongClick,
         modifier = modifier,
     ) { focused ->
-        val morph = animateFloatAsState(
-            targetValue = if (focused) 1f else 0f,
-            animationSpec = launcherDefaultSpatialSpec(),
-            label = "cookie",
-        )
-        val shape = rememberCookieMorphShape(morph)
         Column(
             modifier = Modifier.width(AppIconSize),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -916,18 +992,16 @@ fun AppTile(
             Box(
                 modifier = Modifier
                     .size(AppIconSize)
-                    .launcherFocusRing(focused, shape)
-                    .graphicsLayer {
-                        this.shape = shape
-                        clip = true
-                    }
-                    .background(LauncherCard),
+                    .launcherFocusGlow(focused, CircleShape, glow)
+                    .clip(CircleShape)
+                    .background(LauncherCard)
+                    .launcherFocusRing(focused, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
                 val icon = app.icon
                 if (icon != null) {
                     Image(
-                        bitmap = icon.asImageBitmap(),
+                        bitmap = remember(icon) { icon.asImageBitmap() },
                         contentDescription = null,
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop,
@@ -936,21 +1010,23 @@ fun AppTile(
                     Text(
                         text = app.label.take(1),
                         color = Color.White,
-                        fontSize = 26.sp,
+                        fontSize = 28.sp,
                         fontWeight = FontWeight.Bold,
                     )
                 }
             }
             if (!showLabelWhenFocused || focused) {
+                // 名称比图标宽，居中写在下方（放大后图标底边约 +6dp）
                 Text(
                     text = app.label,
                     color = Color.White,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
                     modifier = Modifier
-                        .width(AppIconSize)
-                        .padding(top = 4.dp),
+                        .requiredWidth(120.dp)
+                        .padding(top = 8.dp),
                 )
             }
         }
@@ -968,30 +1044,30 @@ private fun FolderTile(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(18.dp)
+    val colors = LocalLauncherColors.current.value
+    val shape = RoundedCornerShape(22.dp)
     TvFocusable(
         tag = tag,
         rowId = rowId,
         index = index,
         enabled = enabled,
-        scaleOnFocus = 1.12f,
+        scaleOnFocus = 1.16f,
         shape = shape,
         onClick = onClick,
         onLongClick = onLongClick,
     ) { focused ->
-        Box(
-            modifier = Modifier
-                .width(AppIconSize)
-                .height(90.dp),
+        Column(
+            modifier = Modifier.width(AppIconSize),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
                     .size(AppIconSize)
+                    .launcherFocusGlow(focused, shape, colors.primary)
                     .clip(shape)
-                    .background(if (focused) LauncherCardFocused else LauncherCard)
+                    .background(LauncherCard)
                     .launcherFocusRing(focused, shape)
-                    .padding(6.dp),
+                    .padding(8.dp),
             ) {
                 Column(
                     modifier = Modifier.fillMaxSize(),
@@ -1007,15 +1083,15 @@ private fun FolderTile(
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(16.dp)
-                                        .clip(RoundedCornerShape(4.dp))
+                                        .height(18.dp)
+                                        .clip(RoundedCornerShape(5.dp))
                                         .background(LauncherSurfaceContainerHigh),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     val icon = app?.icon
                                     if (icon != null) {
                                         Image(
-                                            bitmap = icon.asImageBitmap(),
+                                            bitmap = remember(icon) { icon.asImageBitmap() },
                                             contentDescription = null,
                                             modifier = Modifier.fillMaxSize(),
                                             contentScale = ContentScale.Crop,
@@ -1030,12 +1106,13 @@ private fun FolderTile(
             Text(
                 text = folder.name,
                 color = Color.White,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .width(AppIconSize),
+                    .requiredWidth(120.dp)
+                    .padding(top = 8.dp),
             )
         }
     }

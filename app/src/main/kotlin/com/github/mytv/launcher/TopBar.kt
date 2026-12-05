@@ -1,5 +1,8 @@
 package com.github.mytv.launcher
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,14 +13,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
@@ -26,6 +32,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.github.mytv.core.ambient.BackdropSource
@@ -46,6 +53,21 @@ import com.github.mytv.data.weather.lookOf
 import dev.chrisbanes.haze.HazeInput
 import com.github.mytv.core.designsystem.R as DsR
 
+/** 顶栏胶囊左缘（官方图 x 46）。 */
+private val TopBarLeft = 46.dp
+
+/** 选中与焦点的 Tab 用浅色实心（官方图 #E6F2FF，字近黑）。 */
+private val TabLight = Color(0xFFE6F2FF)
+private val TabInk = Color(0xFF000005)
+
+/**
+ * 顶栏（v4 §03）：
+ * - 胶囊一从 x 46 开始：搜索图标，以及「主页 / 应用 / 小组件」，选中的 Tab 为浅色实心；
+ * - 胶囊二：环境模式与快速设置两个圆形图标；
+ * - 右侧「时间 | 天气」，不加底板。
+ *
+ * [hidden] 为主页浏览态，顶栏随内容上移出屏；[lift] 为焦点在应用行时整体上移的距离。
+ */
 @Composable
 fun TopBar(
     page: String,
@@ -64,16 +86,32 @@ fun TopBar(
     weatherIsDay: Boolean = true,
     backdrop: BackdropSource = BackdropSource.None,
     highContrast: Boolean = false,
+    hidden: Boolean = false,
+    lift: Dp = 0.dp,
 ) {
     val enabled = !overlayOpen
     val colors = LocalLauncherColors.current.value
     val brightest = brightestUnderPlate(backdrop, colors.surfaceContainer)
     val chromeAlpha = plateAlpha(brightest, colors.surfaceContainer, colors.onSurfaceVariant)
+    val shift by animateDpAsState(
+        targetValue = if (hidden) (-96).dp else -lift,
+        animationSpec = tween(320),
+        label = "topBarShift",
+    )
+    val fade by animateFloatAsState(
+        targetValue = if (hidden) 0f else 1f,
+        animationSpec = tween(320),
+        label = "topBarAlpha",
+    )
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = RowLeft, end = RowLeft, top = 22.dp)
-            .height(46.dp),
+            .graphicsLayer {
+                translationY = shift.toPx()
+                alpha = fade
+            }
+            .padding(start = TopBarLeft, end = RowLeft, top = 26.dp)
+            .height(44.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         GlassSurface(
@@ -81,13 +119,21 @@ fun TopBar(
             colors = colors,
             input = hazeInput,
             style = GlassStyle.Chrome,
-            shape = RoundedCornerShape(23.dp),
+            shape = RoundedCornerShape(22.dp),
         ) {
             Row(
-                modifier = Modifier.height(46.dp).padding(horizontal = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.height(44.dp).padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                CapsuleIcon(
+                    tag = "nav:search",
+                    enabled = enabled,
+                    colors = colors,
+                    onClick = onSearch,
+                    glyph = Glyphs.SEARCH,
+                    size = 36.dp,
+                )
                 NavTab(
                     tag = "nav:home",
                     label = stringResource(DsR.string.nav_home),
@@ -114,35 +160,27 @@ fun TopBar(
                 )
             }
         }
-        Spacer(Modifier.weight(1f))
-        // 工具与状态合成一块玻璃（用户选定的顶栏方案 A）：搜索、环境模式、快速设置，
-        // 分隔线后是天气与时钟；状态部分不可聚焦。日期与农历在快速设置的标题行。
+        Spacer(Modifier.width(12.dp))
         GlassSurface(
             tier = tier,
             colors = colors,
             input = hazeInput,
             style = GlassStyle.Chrome,
-            shape = RoundedCornerShape(23.dp),
+            shape = RoundedCornerShape(22.dp),
             chromeAlpha = chromeAlpha,
         ) {
             Row(
-                modifier = Modifier.height(46.dp).padding(start = 6.dp, end = 18.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier.height(44.dp).padding(horizontal = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CapsuleIcon(
-                    tag = "nav:search",
-                    enabled = enabled,
-                    colors = colors,
-                    onClick = onSearch,
-                    glyph = Glyphs.SEARCH,
-                )
                 CapsuleIcon(
                     tag = "nav:ambient",
                     enabled = enabled,
                     colors = colors,
                     onClick = onAmbient,
                     glyph = Glyphs.AMBIENT,
+                    size = 32.dp,
                 )
                 CapsuleIcon(
                     tag = "nav:settings",
@@ -150,23 +188,26 @@ fun TopBar(
                     colors = colors,
                     onClick = onSettings,
                     glyph = Glyphs.GEAR,
-                )
-                StatusInline(
-                    colors = colors,
-                    clockText = clockText,
-                    weatherVisible = weatherVisible,
-                    weatherTempC = weatherTempC,
-                    weatherCode = weatherCode,
-                    weatherIsDay = weatherIsDay,
-                    highContrast = highContrast,
+                    size = 32.dp,
                 )
             }
         }
+        Spacer(Modifier.weight(1f))
+        StatusInline(
+            colors = colors,
+            clockText = clockText,
+            weatherVisible = weatherVisible,
+            weatherTempC = weatherTempC,
+            weatherCode = weatherCode,
+            weatherIsDay = weatherIsDay,
+            highContrast = highContrast,
+        )
     }
 }
 
 private val TabularNumbers = TextStyle(fontFeatureSettings = "tnum")
 
+/** 右侧「时间 | 天气」：17sp，74% 白，不加底板。 */
 @Composable
 private fun StatusInline(
     colors: LauncherColors,
@@ -180,48 +221,51 @@ private fun StatusInline(
     val look = weatherCode?.let { lookOf(it) }
     val temperature = weatherTempC?.takeIf { weatherVisible }?.let { "$it°" }
     val label = look?.let { stringResource(it.label) }
-    Box(
-        modifier = Modifier
-            .padding(start = 8.dp, end = 12.dp)
-            .width(1.dp)
-            .height(18.dp)
-            .background(colors.onSurface.copy(alpha = 0.24f)),
-    )
-    if (temperature != null) {
-        Row(
-            modifier = Modifier
-                .padding(end = 12.dp)
-                .semantics { contentDescription = listOfNotNull(label, temperature).joinToString(" ") },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (look != null) {
-                WeatherGlyph(
-                    sky = look.sky,
-                    code = weatherCode ?: 0,
-                    isDay = weatherIsDay,
-                    cloudColor = colors.onSurfaceVariant,
-                    size = 22.dp,
-                    highContrast = highContrast,
-                )
-                Spacer(Modifier.width(6.dp))
-            }
-            Text(
-                text = temperature,
-                color = colors.onSurface,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.SemiBold,
-                style = TabularNumbers,
+    val ink = Color.White.copy(alpha = 0.74f)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = clockText,
+            color = ink,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Medium,
+            style = TabularNumbers,
+            modifier = Modifier.testTag("clock"),
+        )
+        if (temperature != null) {
+            Box(
+                modifier = Modifier
+                    .padding(horizontal = 12.dp)
+                    .width(1.5.dp)
+                    .height(20.dp)
+                    .background(ink),
             )
+            Row(
+                modifier = Modifier.semantics {
+                    contentDescription = listOfNotNull(label, temperature).joinToString(" ")
+                },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (look != null) {
+                    WeatherGlyph(
+                        sky = look.sky,
+                        code = weatherCode ?: 0,
+                        isDay = weatherIsDay,
+                        cloudColor = colors.onSurfaceVariant,
+                        size = 20.dp,
+                        highContrast = highContrast,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(
+                    text = temperature,
+                    color = ink,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Medium,
+                    style = TabularNumbers,
+                )
+            }
         }
     }
-    Text(
-        text = clockText,
-        color = colors.onSurface,
-        fontSize = 18.sp,
-        fontWeight = FontWeight.SemiBold,
-        style = TabularNumbers,
-        modifier = Modifier.testTag("clock"),
-    )
 }
 
 @Composable
@@ -229,7 +273,7 @@ private fun brightestUnderPlate(source: BackdropSource, fallback: Color): Color 
     val art = (source as? BackdropSource.Artwork)?.let { rememberArtwork(it.uri, 480, 270) }
     return remember(source, art, fallback) {
         when (source) {
-            is BackdropSource.None -> fallback
+            is BackdropSource.None, is BackdropSource.Wallpaper -> fallback
             is BackdropSource.Solid -> Color(source.argb)
             is BackdropSource.Checker -> {
                 val first = Color(source.first)
@@ -240,21 +284,21 @@ private fun brightestUnderPlate(source: BackdropSource, fallback: Color): Color 
                 if (art == null) {
                     fallback
                 } else {
+                    // 胶囊二大约在画面左侧 30%–45%、顶部 16% 的范围内
                     val pixels = art.toPixelMap()
-                    val x0 = (pixels.width * 0.62f).toInt().coerceIn(0, pixels.width - 1)
-                    val x1 = (pixels.width - 1).coerceAtLeast(x0)
-                    val y0 = 0
+                    val x0 = (pixels.width * 0.30f).toInt().coerceIn(0, pixels.width - 1)
+                    val x1 = (pixels.width * 0.45f).toInt().coerceIn(x0, pixels.width - 1)
                     val y1 = (pixels.height * 0.16f).toInt().coerceIn(0, pixels.height - 1)
                     var best = fallback
                     var bestLum = -1.0
-                    val cols = 4
+                    val cols = 2
                     val rows = 2
                     for (cy in 0 until rows) {
                         for (cx in 0 until cols) {
                             val sx0 = x0 + (x1 - x0) * cx / cols
                             val sx1 = x0 + (x1 - x0) * (cx + 1) / cols
-                            val sy0 = y0 + (y1 - y0) * cy / rows
-                            val sy1 = y0 + (y1 - y0) * (cy + 1) / rows
+                            val sy0 = y1 * cy / rows
+                            val sy1 = y1 * (cy + 1) / rows
                             var r = 0L
                             var g = 0L
                             var b = 0L
@@ -297,34 +341,29 @@ private fun NavTab(
     colors: LauncherColors,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(19.dp)
+    val shape = RoundedCornerShape(18.dp)
     TvFocusable(
         tag = tag,
         enabled = enabled,
-        scaleOnFocus = 1.07f,
+        scaleOnFocus = 1.06f,
         shape = shape,
         onClick = onClick,
     ) { focused ->
+        val solid = focused || selected
         Box(
             modifier = Modifier
-                .height(38.dp)
+                .height(36.dp)
                 .clip(shape)
-                .background(
-                    when {
-                        focused -> colors.onSurface
-                        selected -> colors.onSurface.copy(alpha = 0.12f)
-                        else -> Color.Transparent
-                    },
-                )
+                .background(if (solid) TabLight else Color.Transparent)
                 .launcherFocusRing(focused, shape)
-                .padding(horizontal = 14.dp),
+                .padding(horizontal = 16.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 text = label,
-                color = if (focused) colors.surface else colors.onSurface,
-                fontSize = 14.5.sp,
-                fontWeight = if (focused || selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (solid) TabInk else colors.onSurface,
+                fontSize = 17.sp,
+                fontWeight = if (solid) FontWeight.SemiBold else FontWeight.Medium,
             )
         }
     }
@@ -337,31 +376,29 @@ private fun CapsuleIcon(
     colors: LauncherColors,
     onClick: () -> Unit,
     glyph: String,
+    size: Dp,
 ) {
-    val shape = RoundedCornerShape(12.dp)
     TvFocusable(
         tag = tag,
         enabled = enabled,
         scaleOnFocus = 1.1f,
-        shape = shape,
+        shape = CircleShape,
         onClick = onClick,
     ) { focused ->
         Box(
             modifier = Modifier
-                .size(38.dp)
-                .clip(shape)
-                .background(if (focused) colors.onSurface else Color.Transparent)
-                .launcherFocusRing(focused, shape)
-                .padding(9.dp),
+                .size(size)
+                .clip(CircleShape)
+                .background(if (focused) TabLight else Color.Transparent)
+                .launcherFocusRing(focused, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             LauncherGlyph(
                 path = glyph,
-                color = if (focused) colors.surface else colors.onSurface,
-                size = 20.dp,
+                color = if (focused) TabInk else colors.onSurface,
+                size = 18.dp,
                 stroke = 2f,
             )
         }
     }
 }
-

@@ -72,3 +72,51 @@ data class MenuAction(
     val tag: String,
     val label: String,
 )
+
+/**
+ * 「此刻」卡（v4 §3.5）：没有频道节目和继续观看时的 Hero。
+ * [openLabel] 为最近打开的应用名；没有时只显示「环境模式」一个按钮。
+ */
+data class MomentHero(
+    val clock: String,
+    val dateLine: String,
+    val openLabel: String?,
+)
+
+/**
+ * 主页的模式（v4 §3.6）：焦点在顶栏、Hero、第一行或排第二的应用行时是 Hero 态；
+ * 第三行起（或第二行不是应用行时）是浏览态。[lift] 是焦点项下方名称会超出屏幕时，
+ * Hero、顶栏与各行一起上移的距离（dp）。
+ */
+data class HomeLayout(
+    val focusedRow: Int,
+    val browse: Boolean,
+    val lift: Float,
+)
+
+/** 行高（dp）：标题 27 + 内容。 */
+internal fun rowContentTop(row: HomeRowData): Float = if (row.id == "manage") 0f else 27f
+
+internal fun rowHeight(row: HomeRowData): Float = when (row.id) {
+    "apps" -> 27f + 76f + 26f
+    "widgets" -> 27f + 146f
+    "manage" -> 32f
+    else -> 27f + 86f
+}
+
+internal const val ROW_GAP = 25f
+
+/** Hero 态第一行标题的 y（官方图 289，取 287）。 */
+internal const val HERO_FIRST_ROW_Y = 287f
+
+fun homeLayout(rows: List<HomeRowData>, focusTag: String?, forceHero: Boolean): HomeLayout {
+    val fi = if (forceHero) -1 else rows.indexOfFirst { row -> row.items.any { it.tag == focusTag } }
+    val browse = fi > 1 || (fi == 1 && rows[1].id != "apps")
+    var lift = 0f
+    if (!browse && fi >= 0) {
+        var y = HERO_FIRST_ROW_Y
+        for (i in 0 until fi) y += rowHeight(rows[i]) + ROW_GAP
+        lift = maxOf(0f, y + rowHeight(rows[fi]) + 14f - 540f)
+    }
+    return HomeLayout(fi, browse, lift)
+}

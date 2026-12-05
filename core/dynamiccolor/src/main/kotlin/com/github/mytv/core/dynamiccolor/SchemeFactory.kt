@@ -38,7 +38,8 @@ object SchemeFactory {
             surfaceContainer = Color(scheme.surfaceContainer),
             surfaceContainerHigh = Color(scheme.surfaceContainerHigh),
             outline = Color(scheme.outline),
-            focusRing = Color(scheme.primaryPalette.tone(90)),
+            // v4 §03：焦点描边为浅色（Google TV 实测约 #ECEEF1），主色只用于光晕
+            focusRing = FocusRingLight,
             ambient = Color(scheme.primaryPalette.tone(12)),
             tertiary = Color(scheme.tertiary),
         )
@@ -51,3 +52,6 @@ object SchemeFactory {
         SchemeStyle.Expressive -> SchemeExpressive(hct, true, contrast)
     }
 }
+
+/** 焦点描边的浅色（v4 §03）。 */
+private val FocusRingLight = Color(0xFFECEEF1)
