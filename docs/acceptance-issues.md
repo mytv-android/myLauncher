@@ -481,3 +481,56 @@ adb -s emulator-5564 shell dumpsys appwidget | sed -n '/Grants:/,$p'
 ### 状态
 
 待用户裁决。实现方未修改工具包，也没有为通过该检查改动产品代码。
+
+## A-013：白名单里的电脑授权命令用 `--user current`，在 api31g、api34g 上执行失败
+
+- 发现于：v4 联测，2026-12-05
+- 检查编号：S11（`acceptance/spec/ui_copy.json` 第 31 行），D316（电脑授权页显示的命令）
+- 严重性：用户照着电视上显示的命令在电脑上执行，授权不生效；验收本身不受影响（工具包自己执行的是 `--user 0`）
+
+### 现象
+
+`ui_copy.json` 只允许这一条命令文字：
+
+```
+adb shell appwidget grantbind --package com.github.mytv.launcher --user current
+```
+
+桌面按白名单原样显示在两处：小组件授权页的「用电脑授权」（`feature/widgets/.../strings.xml` 的 `widget_auth_command`）和「手机与电脑」网页（`feature/phone-organizer/.../strings.xml` 的 `organizer_grant_command`）。
+
+### 实测（emulator-5556，api34g，API 34）
+
+固件：`google/sdk_google_atv_amati_x86/emulator_x86_arm:14/UTT1.240131.001.F1/11825476:user/dev-keys`
+
+```bash
+adb -s emulator-5556 shell 'appwidget grantbind --package com.github.mytv.launcher --user current; echo exit=$?'
+# Killed
+# exit=137
+adb -s emulator-5556 logcat -d AndroidRuntime:E '*:S'
+# java.lang.IllegalStateException: User -2 must be unlocked for widgets to be available
+#   at com.android.internal.appwidget.IAppWidgetService$Stub$Proxy.setBindAppWidgetPermission(IAppWidgetService.java:1047)
+#   at com.android.commands.appwidget.AppWidget$SetBindAppWidgetPermissionCommand.run(AppWidget.java:153)
+#   ...
+#   at com.android.server.appwidget.AppWidgetServiceImpl.ensureGroupStateLoadedLocked(AppWidgetServiceImpl.java:650)
+
+adb -s emulator-5556 shell appwidget grantbind --package com.github.mytv.launcher --user 0; echo exit=$?
+# exit=0，dumpsys appwidget 的 Grants 出现 user=0 package=com.github.mytv.launcher
+```
+
+`appwidget` 命令行工具不解析 `current`，原样把 -2（`UserHandle.USER_CURRENT`）传给服务端，服务端按“用户 -2 未解锁”抛异常。api31g 上同样以 137 退出（见 A-012「实测」）。工具包自己在 P03、D316–D328 里一律用 `--user 0`，所以验收不受影响，只有照屏幕操作的用户会失败。
+
+桌面的「在本机授权」（ADR-010）原来也用 `--user current`，同样失败；已改为按本进程 uid 算出的用户号（提交 e0facb7），不涉及白名单文字。
+
+### 期望行为
+
+把白名单里的这条命令改为：
+
+```
+adb shell appwidget grantbind --package com.github.mytv.launcher --user 0
+```
+
+或同时允许两种写法。桌面随后把显示的命令改为 `--user 0`。
+
+### 状态
+
+待用户裁决。显示文字没有改动，仍是白名单里的原文。
