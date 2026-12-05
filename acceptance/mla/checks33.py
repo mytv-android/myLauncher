@@ -696,7 +696,10 @@ def d412(ctx):
         mark("home")
         need(restricted(st).get("mode") == "kids", f"restricted={restricted(st)}")
         rows = [r["id"] for r in st.get("rows", [])]
-        need(not (st.get("hero") or {}).get("visible") and not any(r.startswith(("ch:", "continue", "widgets")) for r in rows), f"儿童模式主页行 {rows}")
+        hero = st.get("hero") or {}
+        # Hero 永不隐藏（ADR-008）：儿童模式只允许「此刻」卡，不出现内容精选
+        need(not hero.get("visible") or hero.get("kind") == "moment", f"儿童模式 Hero 只能是「此刻」卡（hero={hero}）")
+        need(not any(r.startswith(("ch:", "continue", "widgets")) for r in rows), f"儿童模式主页行 {rows}")
         apps = [k for k in (ctx.row_items(st, "apps") or []) if k.startswith("app:")]
         need(apps == [app_tag("dolphin")], f"儿童模式应用行 {apps}")
         ctx.dev.sh(f"am start -n {P('store')}/{ACT}")

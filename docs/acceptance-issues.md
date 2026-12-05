@@ -480,7 +480,7 @@ adb -s emulator-5564 shell dumpsys appwidget | sed -n '/Grants:/,$p'
 
 ### 状态
 
-待用户裁决。实现方未修改工具包，也没有为通过该检查改动产品代码。
+已处理（2026-12-05，随 v4 工具包改动经用户批准）：D316、D332 撤销后用 `dumpsys appwidget` 的 `Grants` 校验，撤销不了时 Skip 并注明本条（ADR-010）。
 
 ## A-013：白名单里的电脑授权命令用 `--user current`，在 api31g、api34g 上执行失败
 
@@ -533,4 +533,67 @@ adb shell appwidget grantbind --package com.github.mytv.launcher --user 0
 
 ### 状态
 
-待用户裁决。显示文字没有改动，仍是白名单里的原文。
+已处理（2026-12-05，随 v4 工具包改动经用户批准）：白名单改为 `--user 0`，桌面两处文字同步改为 `--user 0`。
+
+## A-014：api34g 上 myHotpot 的频道请求死循环，堵住发给桌面的全部广播（D114、D412、D321）
+
+### 现象
+
+2026-12-05 在 api34g（Television_4K，emulator-5562）上按 v4 工具包自查，D114（进程回收后恢复）、D412（儿童模式里用 ADB 清除 PIN）、D321（provider 卸载后显示失效占位）失败：
+
+- D114：`am kill com.github.mytv.launcher` 之后进程仍在（pid 不变）；
+- D412：`ConfigReceiver` 的 `clear_pin` 广播迟迟不到；
+- D321：卸载 fit 夹具后，小组件状态一直是 `ok`。
+
+### 证据
+
+```bash
+adb -s emulator-5562 shell dumpsys activity broadcasts history | grep -c CHANNEL_BROWSABLE_REQUESTED
+# 306918（约半小时前是 55440）
+adb -s emulator-5562 shell dumpsys activity broadcasts
+#   e0c1461 5372:com.github.mytv.myhotpot/u0a134 runnable ... CONTAINS_MANIFEST
+#     -5s545ms 243d5f android.media.tv.action.CHANNEL_BROWSABLE_REQUESTED/u0
+#         SCHEDULED ... ACTIVE for manifest com.github.mytv.myhotpot.data.tv.LauncherProgramsReceiver
+#     -5s545ms / -5s543ms / -5s542ms / ...   每 1–2ms 一条，PENDING
+#   Pending broadcasts:
+#   Broadcast #109061: CHANNEL_BROWSABLE_REQUESTED pkg=com.github.mytv.myhotpot
+#     extras: CHANNEL_ID=82, PACKAGE_NAME=com.github.mytv.myhotpot  caller=android
+#     dispatchTime=-- (-33m28s630ms since enq)
+#   Broadcast #109060: CHANNEL_BROWSABLE_REQUESTED pkg=com.github.mytv.launcher ...
+adb -s emulator-5562 shell dumpsys activity processes com.github.mytv.launcher
+#   oom adj cur=0  curProcState=11（RECEIVER），夹具应用在前台时也是如此
+```
+
+### 原因
+
+设备上预装的 myHotpot（`com.github.mytv.myhotpot`，不是夹具，也不在矩阵规格里）在 `LauncherProgramsReceiver` 里把 `ACTION_CHANNEL_BROWSABLE_REQUESTED` 当成「用户要求恢复频道」，收到后再调用 `TvContractCompat.requestChannelBrowsable`（`myHotpot-Internal` 的 `data/tv/LauncherProgramsReceiver.kt`、`TvLauncherPublisher.requestBrowsable`）。
+
+系统（`TvInputManagerService.requestChannelBrowsable`）把这条广播按包逐个发给所有注册了该 action 的接收器，其中也包括发起请求的应用自己。于是 myHotpot 每收到一条就再发一条，形成死循环，和当前默认桌面是谁无关。
+
+每次循环也给桌面发一条，桌面在这个按进程排队的广播队列里积压了十多万条：
+
+- 桌面进程一直处于 RECEIVER 状态，`am kill` 杀不掉；
+- `clear_pin` 与动态注册的 `PACKAGE_REMOVED` 排在积压之后，几十分钟都送不到。
+
+### 复测
+
+先 `am force-stop com.github.mytv.myhotpot`，再 `am force-stop com.github.mytv.launcher`。广播带 `FLAG_EXCLUDE_STOPPED_PACKAGES`，停止的包不再接收，所以循环中断，队列随即清空。没有卸载 myHotpot，也没有改动它的数据。然后执行：
+
+```
+python acceptance/run.py device M4 --serial emulator-5562 --name api34g --only D114,D199,D315,D321,D412
+```
+
+D114、D315、D321 通过。D412 和 D199 尚未跑完：主机内存不足，运行被系统中止。
+
+### 期望行为
+
+这是验收环境问题，不是桌面或工具包的问题。正式验收前，二选一：
+
+- 修复 myHotpot：不处理这条广播，或忽略 `EXTRA_PACKAGE_NAME` 等于自己包名的回发。这条广播是发给桌面的，不是「用户要求恢复频道」。
+- 在 api34g 上 force-stop 或卸载 myHotpot。
+
+myHotpot 不在本仓库，实现方没有修改它。
+
+### 状态
+
+待用户裁决。

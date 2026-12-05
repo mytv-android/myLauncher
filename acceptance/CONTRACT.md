@@ -41,19 +41,20 @@
 | 区域 | 标签 |
 |---|---|
 | 顶栏 | `nav:home` `nav:apps` `nav:widgets` `nav:search` `nav:ambient` `nav:settings`（齿轮，打开快速设置）；顶栏时钟 `clock` |
-| Hero | 容器 `hero`；按钮 `hero:play` `hero:watchlist` `hero:info` |
+| Hero | 容器 `hero`；按钮 `hero:play` `hero:watchlist` `hero:info`；没有内容来源时的「此刻」卡（ADR-008）：`hero:open`（打开最近从桌面打开的应用，没有时不显示）`hero:ambient`（环境模式） |
 | 浏览信息头 | `info` |
 | 快速设置 | 面板 `qs`；`qs:wifi` `qs:bt` `qs:dnd` `qs:ambient` `qs:volume` `qs:source` `qs:glass` `qs:style` `qs:saver`（屏保 · 立即启动） `qs:parent`（家长） `qs:transfer`（传文件） `qs:launcher_settings` |
 | 信号源页 | 浮层 `inputs`（快速设置的信号源页，`KEYCODE_TV_INPUT` 打开）；条目 `input:<inputId>` |
 | 上下文菜单 | 面板 `menu`；`menu:move` `menu:hide` `menu:uninstall` `menu:channels` `menu:resize` `menu:reconfigure` `menu:to_home` `menu:remove` `menu:folder`（移到文件夹） `menu:unfolder`（移出文件夹） |
 | 文件夹选择 | 面板 `folder_pick`；已有文件夹 `folder_pick:<id>`；`folder_pick:new`；预设名称 `folder_name:av` `folder_name:game` `folder_name:tools` `folder_name:study` `folder_name:other`（影音 / 游戏 / 工具 / 学习 / 其他） |
 | 文件夹浮层 | 面板 `folder_open`；其中的应用仍用 `app:` 键 |
-| 小组件选择器 | 面板 `picker`；条目 `picker:<provider 组件名>`；授权 `picker:auth:shizuku` `picker:auth:adb` `picker:auth:cancel`；电脑授权页 `picker:adb:done` `picker:adb:back` |
+| 小组件选择器 | 面板 `picker`；条目 `picker:<provider 组件名>`；授权面板 `picker:auth:local`（在本机授权，默认焦点） `picker:auth:other`（其他方式） `picker:auth:cancel`；「其他方式」里 `picker:auth:shizuku` `picker:auth:adb` `picker:auth:cancel`；电脑授权页 `picker:adb:done` `picker:adb:back` |
+| 本机授权（ADR-010） | 页面 `local_auth`；`local_auth:dev`（开发者选项） `local_auth:adb`（USB 调试） `local_auth:allow`（允许调试，取消或超时后重试） `local_auth:retry`（端口不通时重试） `local_auth:restore`（完成后关闭 USB 调试） `local_auth:other`（其他方式） `local_auth:done` |
 | 小组件占位卡 | `widget:<id>:reload` `widget:<id>:remove` |
 | 频道确认页 | `confirm_channel:allow` `confirm_channel:deny` |
 | 添加小组件确认页 | `confirm_pin:add` `confirm_pin:cancel` |
-| 管理频道 | 主页行末入口（可聚焦）`manage_channels`；页面 `channels`；每个频道的开关 `channels:<包名>:<频道键>` |
-| 桌面设置 | 页面 `settings`；`settings:hidden_apps`；已隐藏应用的恢复项 `hidden:app:<包名>/<类名>`；`settings:default_home`（页面 `default_home`，按钮 `default_home:set`）；`settings:restricted`；`settings:update`；`settings:weather`；`settings:wallpaper`（必应署名文字 `wallpaper:copyright`）；`settings:boot_target` |
+| 管理频道 | 主页行末入口（可聚焦）`manage_channels`；页面 `channels`；「频道与节目」未授予时的「允许」`channels:perm`（ADR-009）；每个频道的开关 `channels:<包名>:<频道键>` |
+| 桌面设置 | 页面 `settings`；`settings:hidden_apps`；已隐藏应用的恢复项 `hidden:app:<包名>/<类名>`；`settings:default_home`（页面 `default_home`，按钮 `default_home:set`）；`settings:restricted`；`settings:update`；`settings:weather`；`settings:wallpaper`（必应署名文字 `wallpaper:copyright`，「此刻」卡上的署名用同一标签）；`settings:boot_target`；`settings:widget_auth`（小组件授权，进入 `local_auth`） |
 | 儿童 / 长辈模式 | 锁屏页面 `kids_lock`；家长选项 `kids_lock:extend15` `kids_lock:extend30` `kids_lock:unlimited`；PIN 输入浮层 `pin`（数字可用遥控器数字键 `KEYCODE_0`–`KEYCODE_9` 输入） |
 | 连接请求 | 浮层 `confirm_phone`（手机或电脑请求连接）；`confirm_phone:allow` `confirm_phone:deny` |
 | 环境模式与屏保 | 时钟 `ambient:clock`；日期、农历与天气行 `ambient:date`；片源名称与地点 `ambient:info` |
@@ -64,7 +65,7 @@
 | 离开确认 | 浮层 `leave_transfers`；`leave:background` `leave:stop` |
 | 查看页 / 播放页 | 页面 `viewer`、`player`；查看页菜单 `viewer:wallpaper` `viewer:save` `viewer:delete`；播放页控制 `player:back10` `player:toggle` `player:fwd10` |
 | 提示条 | `toast` |
-| 首次启动引导 | 页面 `onboarding`；`onboarding:done` `onboarding:skip` |
+| 首次启动引导 | 页面 `onboarding`；`onboarding:done` `onboarding:skip`；「显示应用推送的频道」一步 `onboarding:channels`（ADR-009，M5） |
 
 ## 3. 只读状态接口（仅 standardDebug）
 
@@ -76,11 +77,11 @@
 ```json
 {
   "contract": 1,
-  "page": "home | apps | widgets | channels | settings | onboarding | organizer | default_home | kids_lock | viewer | player",
+  "page": "home | apps | widgets | channels | settings | onboarding | organizer | default_home | kids_lock | viewer | player | local_auth",
   "overlay": "null | quick_settings | inputs | picker | menu | folder_pick | folder_open | confirm_channel | confirm_pin | confirm_phone | pin | install | folder_choose | leave_transfers | dialog",
   "mode": "hero | browse | ambient | saver",
   "focus": {"tag": "prog:com.x:abc", "rowId": "ch:com.x:feat", "index": 2},
-  "hero": {"visible": true, "index": 0, "key": "prog:…"},
+  "hero": {"visible": true, "index": 0, "key": "prog:…", "kind": "content | moment"},
   "rows": [{"id": "continue", "items": ["wn:…", "wn:…"]}],
   "theme": {
     "seed": "#RRGGBB", "sourceKey": "…", "style": "tonal", "contrast": 0.0, "transitioning": false,
@@ -90,7 +91,10 @@
   },
   "glass": {"tier": "T1 | T2 | T3", "blurRegions": 2},
   "deviceTier": "low | mid | high",
-  "approvals": [{"pkg": "…", "channelKey": "…", "state": "approved | pending | denied"}],
+  "approvals": [{"pkg": "…", "channelKey": "…", "state": "approved | pending | denied",
+                 "reason": "series | system | first_request | default | user"}],
+  "permissions": {"tvListings": true},
+  "localAuth": {"state": "idle | dev | adb | connecting | waiting | granting | done | failed", "adbWasEnabled": null, "keyPresent": false},
   "widgets": [{"id": 12, "provider": "pkg/cls", "page": 0, "x": 0, "y": 0, "spanX": 4, "spanY": 2, "onHome": true, "state": "ok | error | missing"}],
   "watchlist": ["wl:…"],
   "hiddenApps": ["app:…"],
@@ -120,6 +124,10 @@
 ```
 
 - `rows` 只列出当前显示的行，顺序与屏幕一致；空行不出现
+- `hero.kind`：显示内容精选时为 `content`（`key` 为该条目的键），显示「此刻」卡时为 `moment`（`key` 为 null），Hero 不显示时为 null（ADR-008）
+- `approvals[].reason`：该频道当前状态的来由（ADR-009）。系列应用 `series`，`browsable = 1` `system`，该应用第一次显示请求 `first_request`，该应用 `_id` 最小的预览频道 `default`，用户在管理频道或确认页的操作 `user`；待处理的频道可为 null
+- `permissions.tvListings`：API 26+ 时为 `READ_TV_LISTINGS` 是否已授予，API 23–25 为 false
+- `localAuth`：本机授权页的状态（ADR-010）。`adbWasEnabled` 为流程开始时 USB 调试的原值，未开始时为 null；`keyPresent` 为 AndroidKeyStore 里是否还有授权用的密钥，流程结束后必须为 false
 - 焦点在第三方小组件内部（AppWidgetHostView 的子 View）时，`focus.tag` 为该小组件的 `widget:<id>`
 - 所有颜色为 `#RRGGBB`（不含透明度）
 - `counters` 只在 debug 构建统计

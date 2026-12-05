@@ -7,7 +7,7 @@
    "file": "dolphin.apk",
    "package": "com.github.mytv.mlfixture.dolphin",
    "signer": "A",
-   "sha256": "da53b9efe781008d6ee0d21e385c97cc85698acea7cc06432371491eff109a05",
+   "sha256": "8dc700b68a72b2f3ae90a28112f2dbd999915c0b741619919f19b8d8405336d7",
    "certSha256": "9168ea28aebc901cb78f79776dbc415233e7f8a231ca13b70a27958fd79bf49c"
   },
   {
@@ -15,7 +15,7 @@
    "file": "spark.apk",
    "package": "com.github.mytv.mlfixture.spark",
    "signer": "A",
-   "sha256": "783164665db79c804b61517a5ea25764bd8f9de98d621472abcfbc870a11f5a0",
+   "sha256": "4a571d875ad46a55d87ec0b6cfebe1175f24963dda12a229ea2bdc0ec5ffa736",
    "certSha256": "9168ea28aebc901cb78f79776dbc415233e7f8a231ca13b70a27958fd79bf49c"
   },
   {
@@ -23,7 +23,7 @@
    "file": "cloud.apk",
    "package": "com.github.mytv.mlfixture.cloud",
    "signer": "A",
-   "sha256": "ad171cf08843f390d6050cb12c20753bcbfd75d2eb886d78309880c493894ca9",
+   "sha256": "d493092c3fcd3494b14382d7d426d1839f8cb13559b3e713e53ca74f286119d1",
    "certSha256": "9168ea28aebc901cb78f79776dbc415233e7f8a231ca13b70a27958fd79bf49c"
   },
   {
@@ -31,7 +31,7 @@
    "file": "prism.apk",
    "package": "com.github.mytv.mlfixture.prism",
    "signer": "A",
-   "sha256": "c790e0d293e7ddb9273d82896ae0b5a2e8f9be94845b11878c602c413187721d",
+   "sha256": "c4fd63d16c807a8a9e53cdab232f9d7607a6a51e5690714395f2c62eb45205c8",
    "certSha256": "9168ea28aebc901cb78f79776dbc415233e7f8a231ca13b70a27958fd79bf49c"
   },
   {
@@ -39,7 +39,7 @@
    "file": "pulse.apk",
    "package": "com.github.mytv.mlfixture.pulse",
    "signer": "A",
-   "sha256": "e6068c98c902151c4c561bb142590af2c6eae56f51c178ba790cedb616d727ce",
+   "sha256": "d59ef4ddbd4af01a51875862a388078f34032ec96e6a01125c022ab81489b09f",
    "certSha256": "9168ea28aebc901cb78f79776dbc415233e7f8a231ca13b70a27958fd79bf49c"
   },
   {
@@ -47,7 +47,7 @@
    "file": "sky.apk",
    "package": "com.github.mytv.mlfixture.sky",
    "signer": "A",
-   "sha256": "26ffe4afe3e2b4b0fb8818869cefa7feecb4ad8025eed0e9573ad4905c2bd1ce",
+   "sha256": "c57cea00f1b5b782c3e1356b33440a8ecfa152c52785cba4d7c47711ff683488",
    "certSha256": "9168ea28aebc901cb78f79776dbc415233e7f8a231ca13b70a27958fd79bf49c"
   },
   {
@@ -55,7 +55,7 @@
    "file": "files.apk",
    "package": "com.github.mytv.mlfixture.files",
    "signer": "A",
-   "sha256": "bbcdc55c1e6f06362d85db162f283c7bbf7b8b6ec1df9bfa3a2773fdfdadf5ba",
+   "sha256": "a3b4196ad19b787281043c5283f6c9c41c3372b722af0ebb1abe44a245fff585",
    "certSha256": "9168ea28aebc901cb78f79776dbc415233e7f8a231ca13b70a27958fd79bf49c"
   },
   {
@@ -63,7 +63,7 @@
    "file": "store.apk",
    "package": "com.github.mytv.mlfixture.store",
    "signer": "A",
-   "sha256": "c77968a8614d87fe4fcaa26a7525f12fbdf6efcab3836649f530a258b666149e",
+   "sha256": "af51eafb724549fccb265f179257c8c0c4a0af7c360ef6606d462aacbeb7e866",
    "certSha256": "9168ea28aebc901cb78f79776dbc415233e7f8a231ca13b70a27958fd79bf49c"
   },
   {
@@ -71,7 +71,7 @@
    "file": "fit.apk",
    "package": "com.github.mytv.mlfixture.fit",
    "signer": "A",
-   "sha256": "e338d40a05adc42c68a9118420f6b41c7ad6f61cfd23796e81b3fba1e1961187",
+   "sha256": "9fc37e4bd58762b802b8d87a283c9fb9c2a62af0a29bd8a4b4fa3519e3e2fc91",
    "certSha256": "9168ea28aebc901cb78f79776dbc415233e7f8a231ca13b70a27958fd79bf49c"
   },
   {
@@ -79,7 +79,7 @@
    "file": "book.apk",
    "package": "com.github.mytv.mlfixture.book",
    "signer": "A",
-   "sha256": "be621b321b488bf90be76defbe76e3062d3942092abe3196939490c506fcb750",
+   "sha256": "d0dc53100829a247e7dcfbb983f22e4e907d25a7fda0d527254aaf8087a84629",
    "certSha256": "9168ea28aebc901cb78f79776dbc415233e7f8a231ca13b70a27958fd79bf49c"
   },
   {
@@ -87,7 +87,7 @@
    "file": "aspect.apk",
    "package": "com.github.mytv.mlfixture.aspect",
    "signer": "A",
-   "sha256": "6937e3d2eda392708ec45b7db2a7ab9a5ec97868b84f1ce83d4bb1de2952efc8",
+   "sha256": "bd837e1c3db796791d54f6a62c5d4555a26c13abfe2c20fb838161ede569ad71",
    "certSha256": "9168ea28aebc901cb78f79776dbc415233e7f8a231ca13b70a27958fd79bf49c"
   },
   {
@@ -95,7 +95,7 @@
    "file": "crash.apk",
    "package": "com.github.mytv.mlfixture.crash",
    "signer": "A",
-   "sha256": "dd1b3b9e44c5f59c59f553e7d2743322df5c47d4177a85b09b739343b398dbe7",
+   "sha256": "fa7cf2f218ab75c1336a0d08f5cc267520eaba4e0235a90af9749b0dfc8d0a16",
    "certSha256": "9168ea28aebc901cb78f79776dbc415233e7f8a231ca13b70a27958fd79bf49c"
   },
   {
@@ -103,7 +103,7 @@
    "file": "series.apk",
    "package": "com.github.mytv.mlfixture.series",
    "signer": "A",
-   "sha256": "0c7389b7ae6ccb2a133f5d5c5a875ffc9e0e08e6c8e8656347e8fb56c7ef221f",
+   "sha256": "d63bfa4ed4aa5f85b0b6c04269920571bc66e5a8b491e78dc21080669ebca0ee",
    "certSha256": "9168ea28aebc901cb78f79776dbc415233e7f8a231ca13b70a27958fd79bf49c"
   },
   {
@@ -111,7 +111,7 @@
    "file": "series_impostor.apk",
    "package": "com.github.mytv.mlfixture.series",
    "signer": "B",
-   "sha256": "1789b5040fdf92bf449942a9afd59cc6c175070a36901ff7a07888b5e56c2c72",
+   "sha256": "a15a9222d413972d3fecfbf70c20c35395b1b5cc8b8a77f2b4c5564163bb1447",
    "certSha256": "8acfbe42713ac55114769d3c525938d63f929c9bc537123b98f40438ebe5028e"
   },
   {
@@ -119,7 +119,7 @@
    "file": "rogue.apk",
    "package": "com.github.mytv.mlfixture.rogue",
    "signer": "A",
-   "sha256": "54205c96588c5c2189f006a2cfdded03199bc3ff5811419a1946accd4d07adc1",
+   "sha256": "f18952bdf7578905386b0bd11f97121ab36dd3f961cbdcc7f726b8f1b0a62ca8",
    "certSha256": "9168ea28aebc901cb78f79776dbc415233e7f8a231ca13b70a27958fd79bf49c"
   },
   {
@@ -127,7 +127,7 @@
    "file": "probe.apk",
    "package": "com.github.mytv.mlfixture.probe",
    "signer": "A",
-   "sha256": "4979e23842b14398a4e1e231d7452308c7361efe7a18cbbafe49e6463cb73d42",
+   "sha256": "73f48ff4cfbf217eaa0fa1f2a1c8d769773651d2f8d42e31c09afb1b931ff3d7",
    "certSha256": "9168ea28aebc901cb78f79776dbc415233e7f8a231ca13b70a27958fd79bf49c"
   }
  ]

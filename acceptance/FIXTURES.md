@@ -49,7 +49,7 @@ Watch Next 的 `last_engagement_time_utc_millis` 按原型顺序递减：火山�
 | `PinWidgetActivity` | 导出（DUMP 权限）。调用 `requestPinAppWidget()`，记录 `pin_requested`（含 `isRequestPinAppWidgetSupported` 与 `requestPinAppWidget` 返回值；API < 26 记 `error: "api<26"`）；成功回调（不导出的 `PinResultReceiver`，PendingIntent 为 FLAG_MUTABLE，系统要填入 appWidgetId）记录 `pin_result` |
 | 小组件 provider | 记录 `widget_update`（`appWidgetIds`、计数、`source`：system / cmd / configure）、`widget_options`（宿主下发的 min/max 宽高与 category，API 31+ 含 sizes）、`widget_deleted`；点击记录 `widget_click`（provider、appWidgetId、按钮名）。点击由不导出的 `ClickReceiver` 接收，只有夹具自己的 PendingIntent（由宿主触发）能到达，桌面无法直接发广播伪造点击。可点的 View 都声明了 `focusable`，API 23–25 上也能用方向键进入。尺寸：`minWidth/minHeight = 70×格数−30 dp`，API 31+ 另有 `targetCellWidth/Height` |
 | 配置页 | book 的 `BookConfigActivity`（导出，响应 `APPWIDGET_CONFIGURE`）：两个大按钮"完成""取消"，记录 `configure_result`（`result`：done / cancel / back，`resultCode`）。完成时以 `source: "configure"` 刷新该小组件 |
-| 直连 Provider | series / series_impostor / rogue：action `com.github.mytv.action.LAUNCHER_BRIDGE`，authority `<applicationId>.launcherbridge`。`call` 支持 hello / init / approve / hide，每次调用记录 `bridge_call`（`method`、`arg`、`extras`、`caller` 调用方包名、`callerUid`、`callerCert` 调用方证书 SHA-256、`pinned`、`certOk` 是否通过证书校验、`accepted`、`result`）；`query` 支持 /channels、/preview_programs、/watch_next_programs，只在 API < 26 或没有 TvProvider 时返回数据（列名与 TvContract 相同，见下），否则返回空表，记录 `bridge_query`（`path`、调用方字段、`serve`、`rows`） |
+| 直连 Provider | series / series_impostor / rogue：action `com.github.mytv.action.LAUNCHER_BRIDGE`，authority `<applicationId>.launcherbridge`。`call` 支持 hello / init / approve / hide，每次调用记录 `bridge_call`（`method`、`arg`、`extras`、`caller` 调用方包名、`callerUid`、`callerCert` 调用方证书 SHA-256、`pinned`、`certOk` 是否通过证书校验、`accepted`、`result`）；`query` 支持 /channels、/preview_programs、/watch_next_programs，在 API < 26、没有 TvProvider，或本应用在 TvProvider 里没有任何频道（例如 `unpublish` 之后）时返回数据（列名与 TvContract 相同，见下），否则返回空表，记录 `bridge_query`（`path`、调用方字段、`serve`、`rows`） |
 
 直连 Provider 的行为：`hello` 返回 `version=1`、`package`；`init` 立即执行一次 `publish`，返回 `published`（`tv_provider` 或跳过原因）；`approve` 的 `arg` 为频道 internalProviderId，`extras.approved` 缺省为 true，结果写入 /channels 的 `browsable`；`hide` 的 `arg` 为节目 internalProviderId，记墓碑，之后 /preview_programs 与 /watch_next_programs 不再返回该行；approve / hide 后对 `content://<applicationId>.launcherbridge` 调用 `notifyChange()`。未执行 `set_launcher_cert` 时接受任何调用方（`pinned:false`，`certOk:null`）；设置后证书不符一律抛 `SecurityException`（先记录 `accepted:false` 再抛出）。行数据的列：
 
@@ -67,8 +67,8 @@ adb shell am broadcast -n <applicationId>/com.github.mytv.mlfixture.CmdReceiver 
 
 | 命令 | 作用 |
 |---|---|
-| `publish` | API 26+：按 fixture.json 写入频道、节目、Watch Next；对标记为 `request: true` 的频道调用 `TvContract.requestChannelBrowsable()`。记录 `published`（频道 id、internalProviderId、请求结果和写入后读回的 `browsable`，节目与 Watch Next 的行 id）。可重复执行：频道按 internalProviderId 原地更新（id 与审批状态保留），节目和 Watch Next 删除后重写，fixture.json 里没有的频道删除。API < 26 或没有 TvProvider 时只记录 `published`（`skipped`），直连应用对 Provider 发 `notifyChange()` |
-| `unpublish` | 删除本应用写入的全部行 |
+| `publish` | API 26+：按 fixture.json 写入频道、节目、Watch Next；对标记为 `request: true` 的频道调用 `TvContract.requestChannelBrowsable()`。记录 `published`（频道 id、internalProviderId、请求结果和写入后读回的 `browsable`，节目与 Watch Next 的行 id）。可重复执行：频道按 internalProviderId 原地更新（id 与审批状态保留），节目和 Watch Next 删除后重写，fixture.json 里没有的频道删除。API < 26 或没有 TvProvider 时只记录 `published`（`skipped`）。两种情况下直连应用都对 Provider 发 `notifyChange()` |
+| `unpublish` | 删除本应用写入的全部行；直连应用随后对 Provider 发 `notifyChange()` |
 | `request_browsable` | `arg` 为频道 internalProviderId，调用 `requestChannelBrowsable()`，记录 `request_browsable` |
 | `widget_update` | 让本应用全部小组件刷新一次内容（计数加一），用于验证实时更新 |
 | `set_launcher_cert` | 直连 Provider 用：`arg` 为桌面证书 SHA-256（小写十六进制，无冒号；带冒号或大写也会被规整）。设置后只接受该证书的调用方；`arg` 为空则取消固定。记录 `cert_set` |

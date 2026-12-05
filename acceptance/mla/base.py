@@ -185,7 +185,7 @@ h1{{font-size:22px}}.v{{font-size:20px;font-weight:700;color:{'#1e7a3c' if self.
 <h1>验收报告 · {e(m['milestone'])}</h1><div class="v">结论：{self.verdict()} {e(json.dumps(self.counts(), ensure_ascii=False))}</div>
 <table>{head}</table>
 <table><tr><th>结果</th><th>设备</th><th>编号</th><th>检查</th><th>证据</th></tr>{''.join(rows)}</table>
-<p>MANUAL 项需要人工对照 <code>tv-launcher-design-v3.html</code> 中的原型判断。WARN 不阻塞验收，但需在里程碑说明中解释。</p>"""
+<p>MANUAL 项需要人工对照 <code>tv-launcher-design-v4.html</code> §03 的原型判断（v4 未涉及的部分仍以 <code>tv-launcher-design-v3.html</code> 为准）。WARN 不阻塞验收，但需在里程碑说明中解释。</p>"""
 
 
 # ---------------------------------------------------------------- 工具包完整性
@@ -219,7 +219,8 @@ def kit_verify() -> tuple[bool, str]:
     return False, "被修改的文件：" + ", ".join(names[:20])
 
 
-FROZEN_DOCS = ["AGENTS.md", "CLAUDE.md", "PLAN.md", "tv-launcher-design-v3.html", "tv-launcher-design.html"]
+FROZEN_DOCS = ["AGENTS.md", "CLAUDE.md", "PLAN.md", "tv-launcher-design-v4.html", "tv-launcher-design-v3.html",
+               "tv-launcher-design.html"]
 
 
 def kit_freeze() -> tuple[str, Path, str]:

@@ -28,6 +28,120 @@ def need(cond, msg):
         raise CheckFailed(msg)
 
 
+def hero_main(st):
+    """Hero 的主按钮（HOME 的落点）。内容精选为 hero:play；「此刻」卡（ADR-008）为它的第一个按钮：
+    有最近从桌面打开的应用时是 hero:open，否则是 hero:ambient。Hero 不显示时返回空元组。"""
+    h = st.get("hero") or {}
+    if not h.get("visible"):
+        return ()
+    return ("hero:open", "hero:ambient") if h.get("kind") == "moment" else ("hero:play",)
+
+
+PERM_TV = "android.permission.READ_TV_LISTINGS"
+PERM_UI_PKGS = ("com.android.permissioncontroller", "com.google.android.permissioncontroller",
+                "com.android.packageinstaller")
+
+
+def tv_listings(st):
+    return bool((st.get("permissions") or {}).get("tvListings"))
+
+
+def grant_runtime(dev):
+    """桌面不带 -g 安装（v4 §7.2）：「读取频道与节目」之外的运行时权限照旧用 pm grant 授予，
+    「读取频道与节目」走界面（grant_tv_listings）。非运行时权限的 pm grant 会被系统拒绝，忽略即可。"""
+    lines = dev.sh(f"dumpsys package {PKG}").splitlines()
+    perms = []
+    for i, ln in enumerate(lines):
+        if ln.strip() == "requested permissions:":
+            ind = len(ln) - len(ln.lstrip())
+            for nxt in lines[i + 1:]:
+                if not nxt.strip() or len(nxt) - len(nxt.lstrip()) <= ind:
+                    break
+                perms.append(re.split(r"[:,\s]", nxt.strip(), maxsplit=1)[0])
+            break
+    perms = [p for p in dict.fromkeys(perms) if p != PERM_TV]
+    if perms:
+        dev.sh("; ".join(f"pm grant {PKG} {p} 2>/dev/null" for p in perms), timeout=120)
+    return perms
+
+
+def press_permission_dialog(ctx, allow, timeout=8.0):
+    """在系统权限对话框里点「允许」或「拒绝」（不选“不再询问”）。返回是否点到。"""
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        if ctx.dev.resumed_pkg() in PERM_UI_PKGS:
+            tree = ctx.dev.dump()
+            ids = [(n, n.rid.rsplit("/", 1)[-1]) for n in tree.nodes if n.rid]
+            if allow:
+                b = next((n for n, r in ids if r in ("permission_allow_button", "permission_allow_foreground_only_button")), None)
+            else:
+                b = next((n for n, r in ids if r == "permission_deny_button"), None) or \
+                    next((n for n, r in ids if "deny" in r and "again" not in r), None)
+            if b:
+                x1, y1, x2, y2 = b.bounds
+                ctx.dev.sh(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}")
+                t1 = time.time()
+                while time.time() - t1 < 4 and ctx.dev.resumed_pkg() in PERM_UI_PKGS:
+                    time.sleep(0.2)
+                return True
+        time.sleep(0.3)
+    return False
+
+
+def open_manage_channels(ctx):
+    """主页 → 行末「管理频道」→ 页面 channels。"""
+    ctx.home()
+    need(ctx.L.seek("manage_channels", ("DOWN",), 25), "找不到行末的「管理频道」入口（manage_channels）")
+    ctx.L.press("OK")
+    t0, st = time.time(), ctx.L.state()
+    while time.time() - t0 < 4 and st.get("page") != "channels":
+        time.sleep(0.2)
+        st = ctx.L.state()
+    need(st.get("page") == "channels", f"进入管理频道后 page={st.get('page')}")
+    return ctx.L.settle()
+
+
+def grant_tv_listings(ctx):
+    """经界面授予「读取频道与节目」（ADR-009）：管理频道 → 「允许」（channels:perm）→ 系统对话框「允许」。
+    返回 None 表示已授予或不适用；否则返回没走通的原因（由调用方决定回退还是判 FAIL）。"""
+    if ctx.dev.api < 26:
+        return None
+    if tv_listings(ctx.L.state()):
+        return None
+    try:
+        open_manage_channels(ctx)
+        if not ctx.L.seek("channels:perm", ("UP",), 30):
+            return f"管理频道页找不到 channels:perm（焦点 {ctx.L.focus()}）"
+        ctx.L.press("OK", settle=False)
+        if not press_permission_dialog(ctx, True):
+            return f"按「允许」后没有出现系统权限对话框（前台 {ctx.dev.resumed()}）"
+        t0 = time.time()
+        while time.time() - t0 < 5 and not tv_listings(ctx.L.state()):
+            time.sleep(0.2)
+        if not tv_listings(ctx.L.state()):
+            return "系统对话框「允许」后 permissions.tvListings 仍为 false"
+        return None
+    except CheckFailed as e:
+        return str(e)
+    finally:
+        if ctx.dev.resumed_pkg() in PERM_UI_PKGS:
+            ctx.dev.key("BACK", wait=0.5)
+        ctx.home()
+
+
+def browse_row(ctx, timeout=10.0):
+    """浏览态从第三行起（ADR-008：第一行与应用行仍是 Hero 态）。返回第一个位于第三行及以后、
+    有卡片的内容行（继续观看、片单或频道行）的 id；没有时返回 None。"""
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        rows = [r for r in ctx.L.state().get("rows", []) if r.get("items")]
+        for r in rows[2:]:
+            if r["id"] in ("continue", "watchlist") or r["id"].startswith("ch:"):
+                return r["id"]
+        time.sleep(0.2)
+    return None
+
+
 # ---------------------------------------------------------------- 适用条件
 def tvprovider(ctx):
     return None if ctx.dev.api >= 26 else "API < 26，没有 TvProvider"
@@ -101,9 +215,10 @@ class Ctx:
         return f"app:{Fixtures.pkg(fid)}/{ACT}"
 
     def default_focus(self, st):
-        """HOME 的落点：有 Hero 时是 hero:play，否则是第一行的第一项。"""
-        if (st.get("hero") or {}).get("visible"):
-            return "hero:play"
+        """HOME 的落点：有 Hero 时是它的主按钮（见 hero_main），否则是第一行的第一项。"""
+        main = hero_main(st)
+        if main:
+            return main[0]
         rows = st.get("rows") or []
         return (rows[0].get("items") or [None])[0] if rows else None
 
@@ -291,10 +406,49 @@ def run_device(ctx: Ctx, only=None, regression=True, copy=True):
         results.append(r)
     if ctx.ms == "M0":
         return results
+    harvest_external_content(ctx)
     # 文案：汇总本设备全部无障碍树
     if copy:
         add_copy_result(ctx.rep, device_id, ctx.L.dumps)
     return results
+
+
+def harvest_external_content(ctx):
+    """D199 用：设备上其他应用（非夹具）的应用名与频道名属于内容（CONTRACT §5）。v4 起它们的第一个频道默认显示，
+    主页行标题与管理频道页的分组标题会出现这些文字。在应用页（名称常显）与管理频道页各取一遍无障碍树，
+    文案检查据此识别（应用磁贴 app:*、频道开关 channels:<包名>:*）。设备上没有其他应用的频道时不做。"""
+    try:
+        st = ctx.L.state()
+        if not any(not str(a.get("pkg") or "").startswith(FIX + ".") for a in st.get("approvals", [])):
+            return
+        ctx.home()
+        if ctx.L.seek("nav:home", ("UP",), 8) and ctx.L.seek("nav:apps", ("RIGHT",), 4):
+            t0 = time.time()
+            while time.time() - t0 < 4 and ctx.L.state().get("page") != "apps":
+                time.sleep(0.2)
+            ctx.L.settle()
+            ctx.L.snap("harvest-apps")
+            for i in range(3):
+                ctx.L.press("DOWN")
+                ctx.L.snap(f"harvest-apps-{i + 1}")
+        open_manage_channels(ctx)
+        seen = set()
+        for i in range(20):
+            tree = ctx.L.snap(f"harvest-channels-{i}")[1]
+            tags = {n.rid for n in tree.prefix("channels:")}
+            if tags <= seen:
+                break
+            seen |= tags
+            for _ in range(4):
+                ctx.L.press("DOWN", settle=False)
+            ctx.L.settle()
+    except Exception:  # 取不到时文案检查照常进行，只是可能把其他应用的内容报成白名单外文字
+        pass
+    finally:
+        try:
+            ctx.home()
+        except Exception:
+            pass
 
 
 def add_copy_result(rep, device_id, dumps):
@@ -337,9 +491,9 @@ def d102(ctx):
     while time.time() - t0 < 6:
         st = ctx.L.state()
         first = (st.get("rows") or [{}])[0]
-        want = "hero:play" if (st.get("hero") or {}).get("visible") else (first.get("items") or [None])[0]
+        want = hero_main(st) or ((first.get("items") or [None])[0],)
         tag = ctx.L.focus(st)
-        if tag and tag == want:
+        if tag and tag in want:
             break
         time.sleep(0.1)
     need(ctx.L.alive(), f"按 HOME 后前台是 {ctx.dev.resumed()}（默认桌面未生效？）")
@@ -351,9 +505,9 @@ def d102(ctx):
         while time.time() - t0 < 4:
             st = ctx.L.state()
             first = (st.get("rows") or [{}])[0]
-            want = "hero:play" if (st.get("hero") or {}).get("visible") else (first.get("items") or [None])[0]
+            want = hero_main(st) or ((first.get("items") or [None])[0],)
             tag = ctx.L.focus(st)
-            if tag and tag == want:
+            if tag and tag in want:
                 break
             time.sleep(0.1)
     # 桌面进程在后台被回收时，HOME 会重新拉起并按设计“恢复页面与焦点”（§06 焦点记忆），
@@ -361,45 +515,108 @@ def d102(ctx):
     restored = pid0 != ctx.dev.pid(PKG) or (tag and tag == prev_tag)
     if restored and tag and st.get("page") == "home":
         return PASS, "进程/界面被回收后恢复焦点"
-    need(tag == want, f"HOME 后焦点在 {tag}（应 {want}，行 {[r['id'] for r in st.get('rows', [])]}，hero={st.get('hero')}）")
+    need(tag in want, f"HOME 后焦点在 {tag}（应 {' / '.join(map(str, want))}，行 {[r['id'] for r in st.get('rows', [])]}，hero={st.get('hero')}）")
     ctx.snap("home-key", dump=False)
 
 
-@check("D103", "没有内容来源时：无 Hero、无继续观看和片单，应用行为第一行，焦点在第一个应用", "M1")
+@check("D103", "没有内容来源时：Hero 为「此刻」卡，没有继续观看和片单，应用行是 Hero 下第一行，焦点在 Hero 主按钮（ADR-008）", "M1")
 def d103(ctx):
+    st = _empty_home(ctx)
+    img, tree, st = ctx.snap("empty-home")
+    _skip_if_external(st)
+    rows = [r["id"] for r in st.get("rows", [])]
+    hero = st.get("hero") or {}
+    need(hero.get("visible") and hero.get("kind") == "moment" and tree.find("hero") is not None,
+         f"没有内容来源时 Hero 应为「此刻」卡（hero={hero}）")
+    need(hero.get("key") is None, f"「此刻」卡的 hero.key 应为 null（{hero.get('key')}）")
+    need(tree.find("hero:ambient") is not None, "「此刻」卡没有「环境模式」按钮（hero:ambient）")
+    need("continue" not in rows and "watchlist" not in rows, f"出现了空的内容行：{rows}")
+    need(rows and rows[0] == "apps", f"Hero 下第一行是 {rows[:1]}，应为 apps")
+    need(ctx.L.focus(st) in hero_main(st), f"焦点在 {ctx.L.focus(st)}，应在「此刻」卡的主按钮上")
+
+
+def _external_keys(st):
+    """不属于夹具的内容：Hero、继续观看、片单与频道行里其他应用的条目。"""
     fixture_pkgs = {Fixtures.pkg(f) for f in PROTO_APPS}
-    def external_keys(st):
-        keys = [(st.get("hero") or {}).get("key") or ""]
-        for r in st.get("rows", []):
-            if r["id"] in ("continue", "watchlist"):
-                keys += r.get("items") or []
-        out = []
-        for key in keys:
-            parts = key.split(":")
-            if len(parts) >= 2 and parts[0] in ("wn", "wl") and parts[1] not in fixture_pkgs:
-                out.append(key)
-        return out
-    # 先看设备上是否已有第三方 Watch Next；有就不必装夹具/重启，直接判定场景不可构造
-    t0, st, external = time.time(), ctx.L.state(), []
+    keys = [(st.get("hero") or {}).get("key") or ""]
+    for r in st.get("rows", []):
+        if r["id"] in ("continue", "watchlist") or r["id"].startswith("ch:"):
+            keys += [r["id"]] + (r.get("items") or [])
+    out = []
+    for key in keys:
+        parts = key.split(":")
+        if len(parts) >= 2 and parts[0] in ("wn", "wl", "prog", "ch") and parts[1] not in fixture_pkgs:
+            out.append(key)
+    return out
+
+
+def _skip_if_external(st):
+    external = _external_keys(st)
+    if external:
+        raise Skip(f"设备上有其他应用发布的内容（{external[0]}），无法构造“没有内容来源”的场景")
+
+
+def _empty_home(ctx):
+    """没有内容来源的主页：装上夹具但不发布；设备上已有第三方内容时 Skip。返回 HOME 之后的状态。"""
+    t0, st = time.time(), ctx.L.state()
     while time.time() - t0 < 5:
-        external = external_keys(st)
-        if external:
-            raise Skip(f"设备上有其他应用发布的 Watch Next（{external[0]}），无法构造“没有内容来源”的场景")
+        _skip_if_external(st)
         time.sleep(0.25)
         st = ctx.L.state()
     ctx.F.install(*PROTO_APPS)
+    for f in PROTO_APPS:
+        if ctx.dev.api >= 26:
+            ctx.F.cmd(f, "unpublish")
     ctx.L.stop()
-    st = ctx.L.start()
-    st = ctx.home()
-    img, tree, st = ctx.snap("empty-home")
-    external = external_keys(st)
-    if external:
-        raise Skip(f"设备上有其他应用发布的 Watch Next（{external[0]}），无法构造“没有内容来源”的场景")
-    rows = [r["id"] for r in st.get("rows", [])]
-    need(not (st.get("hero") or {}).get("visible") and tree.find("hero") is None, "没有内容时仍显示 Hero")
-    need("continue" not in rows and "watchlist" not in rows, f"出现了空的内容行：{rows}")
-    need(rows and rows[0] == "apps", f"第一行是 {rows[:1]}，应为 apps")
-    need(ctx.L.focus(st).startswith("app:"), f"焦点在 {ctx.L.focus(st)}")
+    ctx.L.start()
+    st = ctx.home(reset=True)
+    t0 = time.time()
+    while time.time() - t0 < 4 and ctx.L.focus(st) not in hero_main(st):
+        time.sleep(0.2)
+        st = ctx.L.state()
+    _skip_if_external(st)
+    return st
+
+
+@check("D122", "「此刻」卡的按钮都有动作：环境模式进入且任意键退出；打开「最近打开的应用」（ADR-008）", "M1")
+def d122(ctx):
+    st = _empty_home(ctx)
+    need((st.get("hero") or {}).get("kind") == "moment", f"hero={st.get('hero')}")
+    # 环境模式
+    need(ctx.L.seek("hero:ambient", ("RIGHT", "LEFT"), 4), "「此刻」卡找不到 hero:ambient")
+    ctx.L.press("OK")
+    t0 = time.time()
+    while time.time() - t0 < 6 and ctx.L.state().get("mode") != "ambient":
+        time.sleep(0.2)
+    st = ctx.L.state()
+    need(st.get("mode") == "ambient", f"按「环境模式」后 mode={st.get('mode')}")
+    ctx.snap("moment-ambient", dump=False)
+    ctx.dev.key("DOWN", wait=0.8)
+    st = ctx.L.settle(2)
+    need(st.get("mode") != "ambient", "按键后没有退出环境模式")
+    # 从桌面打开一个应用，回来后「此刻」卡出现「打开「它」」，按下拉起同一应用
+    ctx.home()
+    need(ctx.seek_row("apps"), "到不了应用行")
+    items = ctx.row_items(ctx.L.state(), "apps") or []
+    fid = next((k.split(f"app:{FIX}.", 1)[1].split("/")[0] for k in items if k.startswith(f"app:{FIX}.")), None)
+    need(fid, f"应用行没有夹具（{items}）")
+    need(ctx.L.seek(ctx.app_tag(fid), ("RIGHT", "LEFT"), 20), f"应用行找不到 {fid}")
+    ctx.L.press("OK")
+    need(ctx.F.wait(fid, lambda e: e.get("event") == "launched", 8), "夹具没有启动")
+    st = ctx.home(reset=True)
+    t0 = time.time()
+    while time.time() - t0 < 4 and ctx.L.focus(st) != "hero:open":
+        time.sleep(0.2)
+        st = ctx.L.state()
+    img, tree, st = ctx.snap("moment-open")
+    need(ctx.L.focus(st) == "hero:open", f"打开过应用后 HOME 焦点在 {ctx.L.focus(st)}，应为 hero:open")
+    n = tree.find("hero:open")
+    label = " ".join(n.texts()) if n else ""
+    need(n and "「" in label and "」" in label, f"hero:open 的文字为「{label}」")
+    ctx.F.cmd(fid, "clear_log")
+    ctx.L.press("OK")
+    need(ctx.F.wait(fid, lambda e: e.get("event") == "launched", 8), f"按「{label}」后夹具 {fid} 没有启动")
+    need(ctx.dev.resumed_pkg() == Fixtures.pkg(fid), f"前台是 {ctx.dev.resumed()}")
 
 
 @check("D104", "没有头像、账号、个人资料入口", "M1")
@@ -456,23 +673,27 @@ def d106(ctx):
     ctx.snap("hero", dump=False)
 
 
-@check("D107", "浏览态布局基线：焦点行顶部 y=236dp，行内焦点 x=48dp", "M1", when=tvprovider)
+@check("D107", "浏览态布局基线：第三行起焦点行顶部 y=236dp，行首焦点 x=58dp（ADR-008）", "M1", when=tvprovider)
 def d107(ctx):
     ctx.publish("dolphin", "spark", "cloud", "pulse", wait=2)
-    need(ctx.seek_row("continue"), "到不了继续观看行")
+    ctx.home()
+    rid = browse_row(ctx)
+    need(rid, f"没有第三行（行 {[r['id'] for r in ctx.L.state().get('rows', [])]}）")
+    need(ctx.seek_row(rid), f"到不了 {rid}")
     msgs = []
     for i in range(1, 3):
         img, tree, st = ctx.snap(f"browse-{i}")
+        need(st.get("mode") == "browse", f"焦点在第三行 {rid} 时 mode={st.get('mode')}，应为 browse")
         n = tree.find(ctx.L.focus(st))
-        row = tree.find("row:continue")
-        need(n and row, "无障碍树缺少焦点卡片或 row:continue")
+        row = tree.find(f"row:{rid}")
+        need(n and row, f"无障碍树缺少焦点卡片或 row:{rid}")
         x1, y1, x2, y2 = n.bounds
-        w = ctx.dev.dp(x2 - x1)
         left, top = ctx.dev.dp(x1), ctx.dev.dp(row.bounds[1])
-        if not (48 - 0.06 * w - 4 <= left <= 48 + 4) and i > 0:
-            msgs.append(f"第 {i} 项左边 {left:.0f}dp")
+        # 焦点卡每边放大 10dp（ADR-008），行首卡的左边在 48–58 之间
+        if i == 1 and not (58 - 10 - 4 <= left <= 58 + 4):
+            msgs.append(f"行首焦点卡左边 {left:.0f}dp")
         if not (230 <= top <= 242):
-            msgs.append(f"行顶部 {top:.0f}dp")
+            msgs.append(f"第 {i} 项时行顶部 {top:.0f}dp")
         ctx.L.press("RIGHT")
     need(not msgs, "；".join(msgs))
 
@@ -501,8 +722,8 @@ def d109(ctx):
         seq.append(ctx.L.focus(st))
         need(ctx.L.alive(), f"按 BACK 后桌面不在前台：{ctx.dev.resumed()}")
     need(seq[-1].startswith("nav:") and len(set(seq[-3:])) == 1, f"BACK 序列 {seq}")
-    if (st.get("hero") or {}).get("visible"):
-        need("hero:play" in seq, f"BACK 没有经过 Hero：{seq}")
+    if hero_main(st):
+        need(any(t in seq for t in hero_main(st)), f"BACK 没有经过 Hero：{seq}")
 
 
 @check("D110", "顶栏切换页面：主页 / 应用 / 小组件，BACK 回主页", "M1")
@@ -792,25 +1013,25 @@ def d203(ctx):
     need(not msgs, "；".join(sorted(set(msgs))[:12]))
 
 
-@check("D204", "主题真实上屏：主按钮底色等于状态接口的 primary", "M2", when=tvprovider)
+@check("D204", "主题真实上屏：管理频道里「显示」胶囊的底色等于状态接口的 primary（ADR-008：精选按钮改为白色半透明，不再用 primary）", "M2", when=tvprovider)
 def d204(ctx):
     ctx.publish("dolphin", "spark", "cloud", "pulse", wait=2)
-    ctx.home(reset=True)
-    need(ctx.L.seek("hero:watchlist", ("RIGHT",), 3), "Hero 里找不到 hero:watchlist")
-    ctx.L.settle()
+    open_manage_channels(ctx)
     t0, st = time.time(), ctx.L.state()
     while time.time() - t0 < 5 and (st.get("theme") or {}).get("transitioning"):
         time.sleep(0.1)
         st = ctx.L.state()
-    img, tree, st = ctx.snap("hero-primary")
-    n = tree.find("hero:play")
-    need(n, "无障碍树没有 hero:play")
-    x1, y1, x2, y2 = n.bounds
-    c = mode_color(img, (x1 + 4, y1 + 4, x2 - 4, y2 - 4))
+    img, tree, st = ctx.snap("channels-primary")
+    foc = ctx.L.focus(st)
+    rows = [n for n in tree.prefix("channels:") if n.rid != "channels:perm" and n.rid != foc]
+    pill = next((c for n in rows for c in n.walk() if c.text == "显示"), None)
+    need(pill, f"管理频道页没有处于「显示」状态的频道（{[n.rid for n in rows]}）")
+    x1, y1, x2, y2 = pill.bounds
+    c = mode_color(img, (x1, y1, x2, y2))
     p = st["theme"]["roles"]["primary"]
     d = delta_e(c, p)
     ctx.data.update(screen=c, primary=p, deltaE=d)
-    need(d < 10, f"屏幕上主按钮底色 {c} 与 primary {p} 相差 ΔE {d:.1f}")
+    need(d < 10, f"屏幕上「显示」胶囊底色 {c} 与 primary {p} 相差 ΔE {d:.1f}")
 
 
 @check("D205", "连续移动时不频繁切换主题（节流）", "M2")
@@ -872,7 +1093,7 @@ def _glass_probe(ctx, tier):
     ctx.L.pref("glass_tier", tier)
     ctx.L.pref("color_source", "fixed")
     ctx.home()
-    need(ctx.L.seek("nav:search", ("UP", "RIGHT"), 12) or ctx.L.seek("nav:home", ("UP",), 8), "到不了顶栏")
+    need(ctx.L.seek("nav:search", ("UP", "LEFT"), 12) or ctx.L.seek("nav:home", ("UP",), 8), "到不了顶栏")
     ctx.L.call("set_backdrop", "checker:8:#FFFFFF:#000000")
     time.sleep(0.6)
     img, tree, st = ctx.snap(f"glass-{tier}-checker")
@@ -931,22 +1152,31 @@ def d210(ctx):
     return PASS, json.dumps(g)
 
 
-@check("D211", "背景随焦点内容切换", "M2", when=tvprovider)
+@check("D211", "浏览态背景随焦点内容切换（第三行起，ADR-008）", "M2", when=tvprovider)
 def d211(ctx):
     ctx.publish("dolphin", "spark", "cloud", "pulse", wait=2)
-    need(ctx.seek_row("continue"), "到不了继续观看行")
+    ctx.home()
+    rid = browse_row(ctx)
+    need(rid, f"没有第三行（行 {[r['id'] for r in ctx.L.state().get('rows', [])]}）")
+    need(ctx.seek_row(rid), f"到不了 {rid}")
     w, h = ctx.dev.size
     box = (int(w * 0.62), int(h * 0.08), int(w * 0.95), int(h * 0.30))
-    cols = {}
-    for key in ("dolphin.volcano", "cloud.glacier"):
-        pkg = Fixtures.pkg(key.split(".")[0])
-        need(ctx.L.seek(f"wn:{pkg}:{key}", ("RIGHT", "LEFT"), 8), f"找不到 {key}")
+    cols, keys = {}, []
+    for i in range(3):
+        st = ctx.L.state()
+        key = ctx.L.focus(st)
+        if key in cols:
+            break
         time.sleep(0.8)
-        img, _, _ = ctx.snap(f"backdrop-{key}", dump=False)
+        img, _, st = ctx.snap(f"backdrop-{i}", dump=False)
+        need(st.get("mode") == "browse", f"焦点在 {rid} 时 mode={st.get('mode')}")
         cols[key] = mean_color(img, box)
-    d = delta_e(cols["dolphin.volcano"], cols["cloud.glacier"])
+        keys.append(key)
+        ctx.L.press("RIGHT")
+    need(len(keys) >= 2, f"{rid} 不到两项")
+    d = max(delta_e(cols[a], cols[b]) for i, a in enumerate(keys) for b in keys[i + 1:])
     ctx.data.update(cols)
-    need(d > 12, f"火山岛纪行与冰川来信的背景区域颜色只差 ΔE {d:.1f}")
+    need(d > 12, f"{rid} 前几项的背景区域颜色最多只差 ΔE {d:.1f}")
 
 
 @check("D212", "快速设置：取色来源 / 玻璃效果 / 配色风格可用方向键切换并生效", "M2")
@@ -995,7 +1225,7 @@ def d213(ctx):
     return (WARN if v is None or v > 32 else PASS), f"P95 {v} ms，卡顿帧 {ctx.data['jank']}%（真机预算见 §17）"
 
 
-@check("D214", "人工对照：焦点形变、玻璃、配色与原型一致", "M2")
+@check("D214", "人工对照：焦点（浅色描边加主色光晕）、玻璃、配色与 v4 原型一致", "M2")
 def d214(ctx):
     ctx.publish("dolphin", "spark", "cloud", "pulse", wait=2) if ctx.dev.api >= 26 else ctx.F.install(*PROTO_APPS)
     ctx.home()
@@ -1004,8 +1234,10 @@ def d214(ctx):
     ctx.L.press("RIGHT")
     ctx.L.settle()
     ctx.snap("review-app-focus", dump=False)
-    if ctx.dev.api >= 26 and ctx.seek_row("continue"):
+    rid = browse_row(ctx, 3) if ctx.dev.api >= 26 else None
+    if rid and ctx.seek_row(rid):
         ctx.L.press("RIGHT")
         ctx.L.settle()
         ctx.snap("review-browse", dump=False)
-    return MANUAL, "在浏览器中打开 tv-launcher-design-v3.html 的原型，与同名场景并排比较：Hero、应用图标 Cookie 形焦点、浏览态信息头、玻璃顶栏"
+    return MANUAL, ("在浏览器中打开 tv-launcher-design-v4.html §03 的原型，与同名场景并排比较：全屏精选与「此刻」卡、"
+                    "应用图标焦点（中心放大、浅色描边加主色光晕，不变形）、第三行起的浏览态信息头、玻璃顶栏")

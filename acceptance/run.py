@@ -26,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from mla.base import (ADB, APKSIGNER, FAIL, KIT, PASS, SKIP, Report, Result, kit_freeze, kit_verify, ms_le, run, spec)  # noqa: E402
 from mla import checks, checks0, checks3, checks33, checks45  # noqa: E402,F401  注册检查
-from mla.checks import Ctx, add_copy_result, run_device  # noqa: E402
+from mla.checks import PERM_TV, Ctx, add_copy_result, grant_runtime, grant_tv_listings, run_device  # noqa: E402
 from mla.device import Device  # noqa: E402
 from mla.launcher import FIX, PKG, Fixtures, Launcher  # noqa: E402
 from mla.static import A, build, comp_name, filters, manifest, static_checks  # noqa: E402
@@ -221,9 +221,11 @@ def prepare(dev: Device, rep: Report, dbg: Path, ms: str, need_probe=True) -> tu
         ctx = Ctx(dev, rep, "", ms)
         return ctx, orig
     dev.uninstall(PKG)
-    ok, msg = dev.install(dbg, grant=True)
+    # 桌面不带 -g（v4 §7.2）：其他运行时权限照旧 pm grant；「读取频道与节目」在启动后经界面授予
+    ok, msg = dev.install(dbg)
     if not ok:
         raise RuntimeError(f"安装桌面失败：{msg}")
+    grant_runtime(dev)
     comp = home_activity(dbg)
     disabled = ""
     if dev.api >= 24:
@@ -245,6 +247,12 @@ def prepare(dev: Device, rep: Report, dbg: Path, ms: str, need_probe=True) -> tu
         ctx.L.pref("ambient_idle_s", "0")
         ctx.L.stop()
         ctx.L.start()
+        if dev.api >= 26:
+            why = grant_tv_listings(ctx)
+            if why:
+                # 还没有管理频道页的里程碑（M1、M2）走不通界面，回退 pm grant 并记入报告
+                dev.sh(f"pm grant {PKG} {PERM_TV}")
+                rep.meta.setdefault("tvListingsFallback", {})[dev.name] = why
         if ms >= "M3" and need_probe:
             ctx.F.install("probe")
             ctx.F.cmd("probe", "probe_handlers")

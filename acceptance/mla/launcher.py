@@ -355,14 +355,18 @@ def copy_violations(dumps, extra_ok=()) -> list[str]:
     pats = [re.compile(p) for p in cp["patterns"]]
     banned = [re.compile(p) for p in cp["banned"]]
     content = content_strings()
-    # 应用磁贴上的文字来自应用名（含第三方应用），在任何界面里出现都算内容而不是产品文案
+    # 应用磁贴上的文字来自应用名（含第三方应用），在任何界面里出现都算内容而不是产品文案。
+    # 管理频道页里其他应用（非夹具）的频道开关 channels:<包名>:<频道键> 上的频道名同样是内容，
+    # 主页频道行的标题与它相同（v4 起每个应用的第一个频道默认显示，ADR-009）
+    ext_channel = re.compile(r"channels:(?!" + re.escape(FIX) + r"\.)[^:]+:.")
     for _, tree in dumps:
         for n in tree.nodes:
             if n.pkg != PKG:
                 continue
-            if any(x.rid.startswith("app:") for x in [n] + list(n.ancestors())):
+            chain = [n] + list(n.ancestors())
+            if any(x.rid.startswith("app:") for x in chain) or any(ext_channel.match(x.rid or "") for x in chain):
                 for t in (n.text, n.desc):
-                    if t and t.strip():
+                    if t and t.strip() and t.strip() not in exact:
                         content.add(t.strip())
     bad = {}
     for name, tree in dumps:

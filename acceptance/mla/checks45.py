@@ -8,7 +8,8 @@ import urllib.error
 import urllib.request
 
 from .base import PASS, SKIP, WARN, CheckFailed, Skip
-from .checks import PROTO_APPS, api, check, need, tvprovider
+from .checks import (PERM_TV, PROTO_APPS, api, check, grant_runtime, grant_tv_listings, need, press_permission_dialog,
+                     tv_listings, tvprovider)
 from .launcher import PKG, PROJ, Fixtures
 
 P = Fixtures.pkg
@@ -186,22 +187,28 @@ def d405(ctx):
 
 # ===================================================================== M5
 def reprepare(ctx):
+    """清空数据或重装之后恢复验收前置：其他运行时权限 pm grant，「读取频道与节目」走界面（v4 §7.2）。"""
     ctx.dev.set_home(ctx.L.comp)
-    for p in ("android.permission.READ_TV_LISTINGS", "com.android.providers.tv.permission.READ_EPG_DATA"):
-        ctx.dev.sh(f"pm grant {PKG} {p}")
+    grant_runtime(ctx.dev)
     ctx.L.start()
     ctx.L.pref("onboarding_done", "true")
     ctx.L.pref("ambient_idle_s", "0")
+    if ctx.dev.api >= 26 and not tv_listings(ctx.L.state()):
+        why = grant_tv_listings(ctx)
+        if why:
+            ctx.dev.sh(f"pm grant {PKG} {PERM_TV}")
+            ctx.rep.meta.setdefault("tvListingsFallback", {})[ctx.dev.name] = why
 
 
-@check("D501", "首次启动引导：清空数据后出现，完成后进入主页且不再出现", "M5")
+@check("D501", "首次启动引导：清空数据后出现，含「显示应用推送的频道」一步（ADR-009），完成后进入主页且不再出现", "M5")
 def d501(ctx):
     try:
         ctx.L.clear()
+        grant_runtime(ctx.dev)
         ctx.dev.set_home(ctx.L.comp)
         ctx.L.start()
         time.sleep(2)
-        for _ in range(3):                                  # 系统权限对话框：选允许
+        for _ in range(3):                                  # 其他系统权限对话框：选允许
             fg = ctx.dev.resumed_pkg()
             if fg in ("com.android.permissioncontroller", "com.google.android.permissioncontroller", "com.android.packageinstaller"):
                 tree = ctx.dev.dump()
@@ -212,6 +219,17 @@ def d501(ctx):
                 time.sleep(1.5)
         img, tree, st = ctx.snap("onboarding")
         need(st.get("page") == "onboarding", f"清空数据后 page={st.get('page')}")
+        if ctx.dev.api >= 26:
+            need(not tv_listings(st), "引导到「显示应用推送的频道」之前读取权限已授予（启动时就申请了？）")
+            need(ctx.L.seek("onboarding:channels", ("DOWN", "RIGHT", "UP", "LEFT"), 30),
+                 "引导里没有「显示应用推送的频道」一步（onboarding:channels）")
+            ctx.L.press("OK", settle=False)
+            need(press_permission_dialog(ctx, True), f"「显示应用推送的频道」没有弹出系统权限对话框（前台 {ctx.dev.resumed()}）")
+            t0 = time.time()
+            while time.time() - t0 < 5 and not tv_listings(ctx.L.state()):
+                time.sleep(0.2)
+            need(tv_listings(ctx.L.state()), "引导里允许后 permissions.tvListings 仍为 false")
+            ctx.snap("onboarding-channels")
         need(ctx.L.seek("onboarding:done", ("DOWN", "RIGHT", "UP", "LEFT"), 30), "到不了 onboarding:done")
         ctx.L.press("OK")
         st = ctx.L.settle(4)
@@ -344,5 +362,5 @@ def d506(ctx):
         ok, _ = ctx.dev.install(dbg)
         if not ok:
             ctx.dev.uninstall(PKG)
-            ctx.dev.install(dbg, grant=True)
+            ctx.dev.install(dbg)
         reprepare(ctx)

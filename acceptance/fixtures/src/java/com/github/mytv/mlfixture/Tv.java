@@ -15,6 +15,16 @@ final class Tv {
         return null;
     }
 
+    /** API 26+ with TvProvider: whether this app currently has any channel row of its own. */
+    static boolean hasOwnChannels(Context c) {
+        if (unavailable(c) != null) return false;
+        try {
+            return !Tv26.ownChannels(c.getContentResolver()).isEmpty();
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
     static JSONObject publish(Context c, String arg, String source) throws Exception {
         String why = unavailable(c);
         if (why != null) {
@@ -28,6 +38,7 @@ final class Tv {
         JSONObject o = Tv26.publish(c, base);
         Fx.put(o, "source", source);
         Fx.log(c, "published", o);
+        BridgeProvider.notifyRows(c);
         return o;
     }
 
@@ -35,6 +46,7 @@ final class Tv {
         String why = unavailable(c);
         JSONObject o = why != null ? Fx.j("skipped", why) : Tv26.unpublish(c);
         Fx.log(c, "unpublished", o);
+        BridgeProvider.notifyRows(c);
         return o;
     }
 

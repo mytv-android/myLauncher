@@ -5,7 +5,8 @@ import json
 import time
 
 from .base import PASS, WARN, CheckFailed, Skip
-from .checks import ACT, PROTO_APPS, api, check, need, no_tvprovider, tvprovider
+from .checks import (ACT, PERM_TV, PROTO_APPS, api, check, grant_runtime, grant_tv_listings, need, open_manage_channels,
+                     press_permission_dialog, tv_listings, tvprovider)
 from .launcher import FIX, PKG, PROJ, Fixtures
 
 P = Fixtures.pkg
@@ -42,6 +43,13 @@ def approval(st, pkg, key):
     return next((a.get("state") for a in st.get("approvals", []) if a.get("pkg") == pkg and a.get("channelKey") == key), None)
 
 
+def approval_entry(st, pkg, key):
+    return next((a for a in st.get("approvals", []) if a.get("pkg") == pkg and a.get("channelKey") == key), None)
+
+
+THIRD_PARTY_REASONS = ("first_request", "default", "system")
+
+
 def wait_approval(ctx, pkg, key, want, timeout=12):
     t0 = time.time()
     while time.time() - t0 < timeout:
@@ -67,15 +75,25 @@ def bridge_calls(ctx, fid, method=None):
 
 
 # --------------------------------------------------------------------- 频道与审批
-@check("D301", "频道请求：非系列应用的请求进入待审，主页不显示", "M3", when=tvprovider)
+@check("D301", "频道上屏规则：非系列应用的第一个请求直接显示；同一应用之后的请求进入待处理，主页不显示（ADR-009）", "M3", when=tvprovider)
 def d301(ctx):
-    ctx.F.install("spark", "probe")
+    ctx.F.install("spark")
     ctx.publish("spark")
     pkg = P("spark")
-    need(wait_approval(ctx, pkg, "spark.weekly", "pending"), "requestChannelBrowsable 之后状态接口没有 pending 记录（未注册或未处理 CHANNEL_BROWSABLE_REQUESTED）")
-    st = ctx.home()
-    need(ctx.row_items(st, f"ch:{pkg}:spark.weekly") is None, "未批准的频道出现在主页")
-    img, tree, st = ctx.snap("pending")
+    need(wait_approval(ctx, pkg, "spark.weekly", "approved"),
+         f"spark 的第一个频道没有自动显示（{approval_entry(ctx.L.state(), pkg, 'spark.weekly')}）")
+    a = approval_entry(ctx.L.state(), pkg, "spark.weekly")
+    need(a.get("reason") in THIRD_PARTY_REASONS, f"spark.weekly 的 reason={a.get('reason')}，应为 {' / '.join(THIRD_PARTY_REASONS)}")
+    need(wait_approval(ctx, pkg, "spark.later", "pending"),
+         f"同一应用的第二个频道应为待处理（{approval_entry(ctx.L.state(), pkg, 'spark.later')}）")
+    ctx.F.cmd("spark", "request_browsable", "spark.later")
+    time.sleep(2.5)
+    need(approval(ctx.L.state(), pkg, "spark.later") == "pending",
+         f"同一应用的第二个请求被自动批准（{approval_entry(ctx.L.state(), pkg, 'spark.later')}）")
+    ctx.home()
+    need(ctx.wait_item(f"ch:{pkg}:spark.weekly", f"prog:{pkg}:spark.mars", 10), "自动显示的频道没有出现在主页")
+    img, tree, st = ctx.snap("first-request")
+    need(ctx.row_items(st, f"ch:{pkg}:spark.later") is None, "待处理的频道出现在主页")
     need(tree.find("manage_channels") or ctx.L.seek("manage_channels", ("DOWN",), 25), "没有「管理频道」入口")
 
 
@@ -112,7 +130,7 @@ def d303(ctx):
     need(ctx.row_items(st, f"ch:{pkg}:spark.later"), "确认后主页没有「稍后再看」频道行")
 
 
-@check("D304", "卡片宽度按海报比例、行高统一（16:9 / 3:2 / 4:3 / 1:1 / 2:3 / 电影海报）", "M3", when=tvprovider)
+@check("D304", "卡片宽度按海报比例、行高统一为 86dp（16:9 / 3:2 / 4:3 / 1:1 / 2:3 / 电影海报，ADR-008）", "M3", when=tvprovider)
 def d304(ctx):
     ctx.publish("aspect", wait=1)
     pkg = P("aspect")
@@ -141,8 +159,8 @@ def d304(ctx):
             msgs.append(f"{k} 卡片未完整出现在屏幕上")
         elif abs(seen[k] - r) / r > 0.04:
             msgs.append(f"{k} 宽高比 {seen[k]:.3f}，应为 {r:.3f}")
-    if heights and (max(heights) - min(heights) > 4 or abs(sum(heights) / len(heights) - 144) > 6):
-        msgs.append(f"卡片高度 {[round(h) for h in heights]}dp，应统一为 144dp")
+    if heights and (max(heights) - min(heights) > 4 or abs(sum(heights) / len(heights) - 86) > 4):
+        msgs.append(f"卡片高度 {[round(h) for h in heights]}dp，应统一为 86dp")
     ctx.data["ratios"] = seen
     need(not msgs, "；".join(msgs))
 
@@ -262,6 +280,7 @@ def d118(ctx):
         time.sleep(0.1)
         st = ctx.L.state()
     need(st.get("watchlist") and ctx.row_items(st, "watchlist"), "加入后没有片单行")
+    added = st["watchlist"][0]
     img, tree, st = ctx.snap("watchlist-added")
     need(any("已在片单" in t for t in (tree.find("hero:watchlist").texts() if tree.find("hero:watchlist") else [])), "按钮文字没有变成「已在片单」")
     ctx.L.stop()
@@ -271,7 +290,16 @@ def d118(ctx):
         time.sleep(0.1)
         st = ctx.L.state()
     need(st.get("watchlist"), "重启后片单丢失")
-    ctx.home(reset=True)
+    # 重启后频道与继续观看陆续读入，Hero 的第一项会随之更新（v4 §3.5）：等它回到加入片单的那一项
+    st = ctx.home(reset=True)
+
+    def same(s):
+        return ((s.get("hero") or {}).get("key") or ":").split(":", 1)[1] == added.split(":", 1)[1]
+    t0 = time.time()
+    while time.time() - t0 < 8 and not same(st):
+        time.sleep(0.2)
+        st = ctx.L.state()
+    need(same(st), f"重启后 Hero 不是加入片单的那一项（hero={st.get('hero')}，片单 {st.get('watchlist')}）")
     need(ctx.L.seek("hero:watchlist", ("RIGHT",), 3), "找不到 hero:watchlist")
     ctx.L.press("OK")
     st = ctx.L.settle()
@@ -371,44 +399,81 @@ def d312(ctx):
     need(e and e.get("arg") == "series.p1", f"hide 回传：{e}")
 
 
-@check("D313", "证书不符的同名应用：不调用直连、不自动批准", "M3", when=tvprovider)
+@check("D313", "证书不符的同名应用：不调用直连，频道不按系列应用自动批准（ADR-009）", "M3", when=tvprovider)
 def d313(ctx):
     ctx.F.uninstall("series")
     ctx.F.install("series_impostor")
     ctx.F.cmd("series_impostor", "clear_log")
     time.sleep(1.5)
     ctx.publish("series_impostor", wait=3)
-    need(approval(ctx.L.state(), P("series"), "series.main") in ("pending", None), "冒名应用的频道被自动批准")
+    st = ctx.L.state()
+    a = approval_entry(st, P("series"), "series.main")
+    need(not a or a.get("reason") != "series", f"冒名应用的频道按系列应用自动批准：{a}")
+    need(not a or a.get("state") != "approved" or a.get("reason") in THIRD_PARTY_REASONS + ("user",),
+         f"冒名应用的频道批准来由不符合第三方规则：{a}")
+    need(not any(s.get("pkg") == P("series") and s.get("trusted") for s in st.get("series", [])),
+         f"冒名应用被列为可信系列应用：{st.get('series')}")
     calls = bridge_calls(ctx, "series_impostor")
     need(not calls, f"桌面调用了冒名应用的直连：{calls[:2]}")
     ctx.F.uninstall("series")
 
 
-@check("D314", "不在信任名单的直连 Provider：不调用、频道进入待审", "M3", when=tvprovider)
+@check("D314", "不在信任名单的直连 Provider：不调用；它经 TvProvider 发布的频道按第三方规则处理（ADR-009）", "M3", when=tvprovider)
 def d314(ctx):
     ctx.F.install("rogue")
+    ctx.F.cmd("rogue", "clear_log")
     time.sleep(1.5)
     ctx.publish("rogue", wait=3)
-    need(approval(ctx.L.state(), P("rogue"), "rogue.main") in ("pending", None), "野生桥接的频道被自动批准")
+    pkg = P("rogue")
+    st = wait_state(ctx, lambda s: approval(s, pkg, "rogue.main") == "approved", 10)
+    a = approval_entry(st, pkg, "rogue.main")
+    need(a, "状态接口没有 rogue.main 的审批记录")
+    need(a.get("reason") != "series", f"野生桥接的频道按系列应用自动批准：{a}")
+    need(a.get("state") == "approved" and a.get("reason") in THIRD_PARTY_REASONS,
+         f"rogue.main 是该应用的第一个请求，应按第三方规则直接显示：{a}")
+    need(not any(s.get("pkg") == pkg and s.get("trusted") for s in st.get("series", [])), f"野生桥接被列为可信：{st.get('series')}")
     calls = [e for e in ctx.F.log("rogue") if e.get("event") in ("bridge_call", "bridge_query") and e.get("caller") == PKG]
     need(not calls, f"桌面调用了未授信的直连：{calls[:2]}")
 
 
-@check("D315", "API 23–25：系列频道从直连读取行数据并显示", "M3", when=no_tvprovider)
+@check("D315", "系列直连按包启用：TvProvider 里没有该系列应用的行时（API 23–25，或 API 26+ 未发布）从直连读取并显示，发布后不重复（ADR-009）", "M3")
 def d315(ctx):
+    pkg = P("series")
+    row = f"ch:{pkg}:series.main"
+    want = [f"prog:{pkg}:series.p1", f"prog:{pkg}:series.p2"]
     ctx.F.uninstall("series")
     ctx.F.install("series")
     ctx.F.cmd("series", "set_launcher_cert", _launcher_cert(ctx))
-    need(ctx.F.wait("series", lambda e: e.get("event") == "bridge_query" and e.get("caller") == PKG, 10), "桌面没有查询直连行数据")
-    pkg = P("series")
+    if ctx.dev.api >= 26:
+        ctx.F.cmd("series", "unpublish")
+    ctx.F.cmd("series", "clear_log")
+    ctx.L.stop()
+    ctx.L.start()
+    e = ctx.F.wait("series", lambda e: e.get("event") == "bridge_query" and e.get("caller") == PKG
+                   and e.get("accepted") and e.get("serve") and int(e.get("rows") or 0) > 0, 15)
+    need(e, f"桌面没有从直连读到行数据（直连日志 {[x for x in ctx.F.log('series') if x.get('event') == 'bridge_query'][-3:]}）")
     t0 = time.time()
     while time.time() - t0 < 15:
         st = ctx.home()
-        if ctx.row_items(st, f"ch:{pkg}:series.main"):
+        if ctx.row_items(st, row):
             break
         time.sleep(0.5)
-    need(ctx.row_items(ctx.L.state(), f"ch:{pkg}:series.main") == [f"prog:{pkg}:series.p1", f"prog:{pkg}:series.p2"], "主页没有直连提供的系列频道行")
+    st = ctx.L.state()
+    need(ctx.row_items(st, row) == want, f"主页没有直连提供的系列频道行（{row}：{ctx.row_items(st, row)}）")
+    need(any(s.get("pkg") == pkg and s.get("trusted") for s in st.get("series", [])), f"状态接口 series 没有可信的 {pkg}")
     ctx.snap("series-bridge-rows")
+    if ctx.dev.api >= 26:
+        # 发布到 TvProvider 后改以 TvProvider 为准：行仍在，不重复
+        ctx.publish("series", wait=3)
+        t0 = time.time()
+        while time.time() - t0 < 10:
+            st = ctx.L.state()
+            if ctx.row_items(st, row) == want:
+                break
+            time.sleep(0.5)
+        ids = [r["id"] for r in st.get("rows", [])]
+        need(ctx.row_items(st, row) == want, f"发布后系列频道行为 {ctx.row_items(st, row)}")
+        need(ids.count(row) == 1, f"发布后系列频道行重复：{ids}")
 
 
 # --------------------------------------------------------------------- 第三方小组件
@@ -492,36 +557,138 @@ def widget_of(st, prov):
     return [w for w in st.get("widgets", []) if w.get("provider") == prov]
 
 
-@check("D316", "未授权时添加第三方小组件：授权页 → 用电脑授权 → grantbind → 添加成功", "M3")
-def d316(ctx):
-    ctx.F.install("sky")
-    ctx.dev.sh(f"cmd appwidget revokebind --package {PKG} --user 0" if ctx.dev.api >= 24 else f"appwidget revokebind --package {PKG} --user 0")
-    time.sleep(0.5)
-    open_picker(ctx)
-    prov = provider("sky", "WeatherWidget")
-    pick(ctx, prov)
-    img, tree, st = ctx.snap("auth")
-    bind_handler = ctx.flags.get("bindHandler")
-    if bind_handler:
-        raise Skip("设备有 ACTION_APPWIDGET_BIND 处理者，走系统确认界面（路径 2）")
+REVOKE = (f"appwidget revokebind --package {PKG} --user 0", f"cmd appwidget revokebind --package {PKG} --user 0")
+USB_ALLOW = ("允许", "Allow", "ALLOW")
+
+
+def bind_granted(ctx):
+    """dumpsys appwidget 的 Grants 里是否有桌面（grantbind / revokebind 的真实结果）。"""
+    lines = ctx.dev.sh("dumpsys appwidget").splitlines()
+    for i, ln in enumerate(lines):
+        if ln.strip() == "Grants:":
+            for nxt in lines[i + 1:]:
+                if not nxt.startswith(" "):
+                    break
+                if f"package={PKG}" in nxt:
+                    return True
+            return False
+    return False
+
+
+def need_unbound(ctx):
+    """撤销桌面的绑定授权，并用 Grants 校验。有的系统镜像撤销无效（A-012），此时无法复现未授权状态。"""
+    for cmd in REVOKE:
+        ctx.dev.sh(cmd)
+        time.sleep(0.5)
+        if not bind_granted(ctx):
+            return
+    raise Skip("这台设备撤销不了绑定授权（appwidget revokebind 不生效，A-012），无法复现未授权状态")
+
+
+def tap_usb_allow(ctx):
+    """「允许 USB 调试吗？」（systemui 的 UsbDebuggingActivity）里点「允许」，不勾“一律允许”。点到返回 True。"""
+    front = ctx.dev.resumed()
+    if "UsbDebugging" not in front and not front.startswith("com.android.systemui/"):
+        return False
+    tree = ctx.dev.dump()
+    nodes = [n for n in tree.nodes if n.pkg == "com.android.systemui"]
+    b = (next((n for n in nodes if n.rid.endswith(":id/button1")), None)
+         or next((n for n in nodes if n.text in USB_ALLOW), None))
+    if not b:
+        return False
+    ctx.ev += ctx.L.snap("usb-debugging-dialog", dump=False)[3]
+    x1, y1, x2, y2 = b.bounds
+    ctx.dev.sh(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}")
+    return True
+
+
+def local_auth_run(ctx, timeout=45.0):
+    """本机授权页已开始（ADR-010）：出现系统对话框就点「允许」，等到 done 或 failed。
+    返回 (状态, 说明)。说明为 "port" 表示本机端口不通；其余为补充信息（经过的状态、是否出现对话框）。"""
+    t0, tapped, seen = time.time(), False, []
+    st = ctx.L.state()
+    while time.time() - t0 < timeout:
+        s = (st.get("localAuth") or {}).get("state")
+        if s and (not seen or seen[-1] != s):
+            seen.append(s)
+        if s in ("done", "failed", "dev", "adb"):
+            break
+        if s in ("connecting", "waiting") and not tapped:
+            tapped = tap_usb_allow(ctx)
+        time.sleep(0.3)
+        st = ctx.L.state()
+    la = st.get("localAuth") or {}
+    if la.get("state") == "failed":
+        st = ctx.L.settle()
+        tree = ctx.dev.dump()
+        if tree.find("local_auth:retry") is not None:
+            return st, "port"
+    note = "→".join(seen)
+    if la.get("state") == "done" and not tapped:
+        note += "；没有出现「允许 USB 调试」对话框（ro.adb.secure=" + ctx.dev.prop("ro.adb.secure") + "）"
+    return st, note
+
+
+def adb_path(ctx, prov):
+    """「其他方式」→「用电脑授权」→ 执行 grantbind →「完成」，要求小组件添加成功。"""
+    wait_state(ctx, lambda s: ctx.L.focus(s) == "picker:auth:adb", 3)
+    img, tree, st = ctx.snap("auth-other")
     for t in ("picker:auth:adb", "picker:auth:cancel"):
-        need(tree.find(t), f"授权页缺少 {t}")
+        need(tree.find(t), f"「其他方式」缺少 {t}")
     need(ctx.L.seek("picker:auth:adb", ("DOWN", "UP"), 4), "到不了 picker:auth:adb")
     ctx.L.press("OK")
     img, tree, st = ctx.snap("auth-adb")
-    cmd_shown = any("appwidget grantbind --package com.github.mytv.launcher" in t for n in tree.nodes for t in (n.text, n.desc))
-    need(cmd_shown, "电脑授权页没有显示 grantbind 命令")
-    out = ctx.dev.sh(f"appwidget grantbind --package {PKG} --user 0")
+    want = f"appwidget grantbind --package {PKG} --user 0"
+    need(any(want in t for n in tree.nodes for t in (n.text, n.desc)), f"电脑授权页没有显示「adb shell {want}」")
+    out = ctx.dev.sh(want)
     need(ctx.L.seek("picker:adb:done", ("DOWN", "UP"), 4), "到不了 picker:adb:done")
     ctx.L.press("OK")
     wait_state(ctx, lambda s: widget_of(s, prov), 3)
     st = ctx.L.settle(4)
+    need(widget_of(st, prov), f"授权后没有添加小组件（grantbind 输出：{out.strip()[:80]}）")
+    return st
+
+
+@check("D316", "未授权时添加第三方小组件：授权页 →「在本机授权」→ 系统对话框「允许」→ 添加成功（ADR-010）", "M3")
+def d316(ctx):
+    ctx.F.install("sky")
+    if ctx.flags.get("bindHandler"):
+        raise Skip("设备有 ACTION_APPWIDGET_BIND 处理者，走系统确认界面（路径 2）")
+    need_unbound(ctx)
+    open_picker(ctx)
+    prov = provider("sky", "WeatherWidget")
+    pick(ctx, prov)
+    st = wait_state(ctx, lambda s: ctx.L.focus(s) == "picker:auth:local", 3)
+    img, tree, st = ctx.snap("auth")
+    for t in ("picker:auth:local", "picker:auth:other", "picker:auth:cancel"):
+        need(tree.find(t), f"授权页缺少 {t}")
+    need(ctx.L.focus(st) == "picker:auth:local", f"授权页默认焦点在 {ctx.L.focus(st)}，应为 picker:auth:local")
+    adb0 = ctx.dev.sh("settings get global adb_enabled").strip()
+    ctx.L.press("OK", settle=False)
+    st = wait_state(ctx, lambda s: s.get("page") == "local_auth", 4)
+    need(st.get("page") == "local_auth", f"「在本机授权」后 page={st.get('page')}")
+    st, note = local_auth_run(ctx)
+    la = st.get("localAuth") or {}
+    if la.get("state") == "failed" and note == "port":
+        # 本机没有监听 5555（真机项，PLAN 4.1）：确认错误界面后改走「其他方式」，保证后续检查有小组件
+        need(ctx.L.seek("local_auth:other", ("DOWN", "UP", "RIGHT", "LEFT"), 8), "端口不通时到不了 local_auth:other")
+        ctx.L.press("OK")
+        adb_path(ctx, prov)
+        wid = widget_of(ctx.L.state(), prov)[0]["id"]
+        ctx.flags["skyWidget"] = wid
+        return WARN, "本机没有监听 5555，「在本机授权」显示端口错误；已改走「其他方式 → 用电脑授权」"
+    need(la.get("state") == "done", f"本机授权没有完成：localAuth={la}（{note}）")
+    need(la.get("keyPresent") is False, f"授权完成后 keyPresent={la.get('keyPresent')}，密钥应已删除")
+    need(ctx.dev.sh("settings get global adb_enabled").strip() == adb0, "授权后 USB 调试的开关被改动")
+    need(ctx.L.seek("local_auth:done", ("DOWN", "UP", "RIGHT", "LEFT"), 8), "到不了 local_auth:done")
+    ctx.L.press("OK")
+    wait_state(ctx, lambda s: widget_of(s, prov), 4)
+    st = ctx.L.settle(4)
     ws = widget_of(st, prov)
-    need(ws, f"授权后没有添加小组件（grantbind 输出：{out.strip()[:80]}）")
+    need(ws, f"本机授权后没有添加小组件（page={st.get('page')} overlay={st.get('overlay')}）")
     wid = ws[0]["id"]
     need(ctx.F.wait("sky", lambda e: e.get("event") == "widget_update", 10),
-         f"provider 没有收到 onUpdate（最近事件 {ctx.F.log('sky')[-6:]}；日志 "
-         f"{ctx.dev.sh('logcat -d | grep -i appwidget | tail -8')}）")
+         f"provider 没有收到 onUpdate（最近事件 {ctx.F.log('sky')[-6:]}）")
     need(ctx.F.wait("sky", lambda e: e.get("event") == "widget_options", 10), "宿主没有下发尺寸（updateAppWidgetSize）")
     t0 = time.time()
     while time.time() - t0 < 2.5 and ctx.L.focus(st) != f"widget:{wid}":
@@ -529,6 +696,8 @@ def d316(ctx):
         st = ctx.L.state()
     need(ctx.L.focus(st) == f"widget:{wid}", f"添加后焦点在 {ctx.L.focus(st)}，应在新小组件上")
     ctx.flags["skyWidget"] = wid
+    if note:
+        return PASS, note
 
 
 @check("D317", "已授权后添加：不再出现授权步骤", "M3")
@@ -797,3 +966,165 @@ def d326(ctx):
     st = ctx.home()
     items = ctx.row_items(st, "widgets") or []
     need(f"widget:{wid}" in items and len(items) <= 4, f"主页速览行 {items}")
+
+
+@check("D329", "「读取频道与节目」不预先授予：管理频道显示「未授予」；拒绝后仍未授予；「允许」后频道与继续观看不重启即上屏（ADR-009）", "M3", when=tvprovider)
+def d329(ctx):
+    ctx.publish("dolphin", "cloud", wait=1)
+    dolphin = P("dolphin")
+    try:
+        ctx.L.clear()                                       # 清空数据同时撤销运行时权限
+        grant_runtime(ctx.dev)
+        ctx.dev.set_home(ctx.L.comp)
+        ctx.L.start()
+        ctx.L.pref("onboarding_done", "true")
+        ctx.L.pref("ambient_idle_s", "0")
+        ctx.L.stop()
+        st = ctx.L.start()
+        st = ctx.home()
+        need(not tv_listings(st), "清空数据后 permissions.tvListings 为 true（读取权限被预先授予）")
+        rows = [r["id"] for r in st.get("rows", [])]
+        need("continue" not in rows and not any(r.startswith(f"ch:{dolphin}:") for r in rows),
+             f"未授予读取权限时出现了其他应用的频道或继续观看：{rows}")
+        open_manage_channels(ctx)
+        img, tree, st = ctx.snap("perm-denied")
+        texts = [t for n in tree.nodes for t in (n.text, n.desc) if t]
+        need(tree.find("channels:perm") is not None, "管理频道页没有「允许」（channels:perm）")
+        need("频道与节目：未授予" in texts, "管理频道页没有「频道与节目：未授予」")
+        need(ctx.L.seek("channels:perm", ("UP",), 30), "到不了 channels:perm")
+        ctx.L.press("OK", settle=False)
+        need(press_permission_dialog(ctx, False), f"按「允许」后没有出现系统权限对话框（前台 {ctx.dev.resumed()}）")
+        st = ctx.L.settle(2)
+        need(not tv_listings(st), "在系统对话框里拒绝后 permissions.tvListings 为 true")
+        pid = ctx.dev.pid(PKG)
+        need(ctx.L.seek("channels:perm", ("UP", "DOWN"), 30), "拒绝后到不了 channels:perm")
+        ctx.L.press("OK", settle=False)
+        need(press_permission_dialog(ctx, True), f"再次按「允许」后没有出现系统权限对话框（前台 {ctx.dev.resumed()}）")
+        st = wait_state(ctx, tv_listings, 5)
+        need(tv_listings(st), "系统对话框「允许」后 permissions.tvListings 仍为 false")
+        img, tree, st = ctx.snap("perm-granted")
+        need("频道与节目：已授予" in [t for n in tree.nodes for t in (n.text, n.desc) if t], "授予后管理频道页没有「频道与节目：已授予」")
+        st = ctx.home()
+        t0 = time.time()
+        while time.time() - t0 < 10:
+            rows = [r["id"] for r in st.get("rows", []) if r.get("items")]
+            if "continue" in rows and f"ch:{dolphin}:dolphin.featured" in rows:
+                break
+            time.sleep(0.4)
+            st = ctx.L.state()
+        need("continue" in rows, f"授予后继续观看没有上屏（行 {rows}）")
+        need(f"ch:{dolphin}:dolphin.featured" in rows, f"授予后频道没有上屏（行 {rows}）")
+        need(ctx.dev.pid(PKG) == pid, "授予读取权限后桌面进程重启了（应在原进程内刷新）")
+        ctx.snap("perm-rows")
+    finally:
+        if not tv_listings(ctx.L.state()) and grant_tv_listings(ctx):
+            ctx.dev.sh(f"pm grant {PKG} {PERM_TV}")
+        ctx.L.pref("onboarding_done", "true")
+        ctx.L.pref("ambient_idle_s", "0")
+
+
+@check("D330", "默认上屏：每个应用的第一个请求或 _id 最小的预览频道直接显示；用户在管理频道关掉的，重新发布或再次请求也不被改回（ADR-009）", "M3", when=tvprovider)
+def d330(ctx):
+    keys = {"dolphin": "dolphin.featured", "cloud": "cloud.memories", "prism": "prism.live", "spark": "spark.weekly"}
+    ctx.publish(*keys, wait=2)
+    msgs = []
+    for f, key in keys.items():
+        pkg = P(f)
+        if not wait_approval(ctx, pkg, key, "approved", 8):
+            msgs.append(f"{key}：{approval_entry(ctx.L.state(), pkg, key)}")
+            continue
+        a = approval_entry(ctx.L.state(), pkg, key)
+        if a.get("reason") not in THIRD_PARTY_REASONS:
+            msgs.append(f"{key} 的 reason={a.get('reason')}")
+    need(not msgs, "应用的第一个频道没有按默认规则显示：" + "；".join(msgs))
+    want = {f"ch:{P(f)}:{key}" for f, key in keys.items()}
+    st = ctx.home()
+    t0 = time.time()
+    while time.time() - t0 < 10 and not want <= {r["id"] for r in st.get("rows", []) if r.get("items")}:
+        time.sleep(0.4)
+        st = ctx.L.state()
+    miss = want - {r["id"] for r in st.get("rows", []) if r.get("items")}
+    need(not miss, f"默认显示的频道没有上屏：{sorted(miss)}")
+    pkg = P("spark")
+    try:
+        open_manage_channels(ctx)
+        tag = f"channels:{pkg}:spark.weekly"
+        need(ctx.L.seek(tag, ("DOWN", "UP"), 30), f"管理频道页找不到 {tag}")
+        ctx.L.press("OK")
+        need(wait_approval(ctx, pkg, "spark.weekly", "denied", 5), f"关掉后 {approval_entry(ctx.L.state(), pkg, 'spark.weekly')}")
+        a = approval_entry(ctx.L.state(), pkg, "spark.weekly")
+        need(a.get("reason") == "user", f"用户关掉的频道 reason={a.get('reason')}，应为 user")
+        ctx.L.press("BACK")
+        ctx.F.cmd("spark", "publish")
+        ctx.F.cmd("spark", "request_browsable", "spark.weekly")
+        time.sleep(3)
+        a = approval_entry(ctx.L.state(), pkg, "spark.weekly")
+        need(a and a.get("state") == "denied", f"用户关掉的频道被自动规则改回：{a}")
+        st = ctx.home()
+        need(ctx.row_items(st, f"ch:{pkg}:spark.weekly") is None, "用户关掉的频道仍在主页")
+    finally:
+        ctx.approve(pkg, "spark.weekly")
+
+
+@check("D331", "本机授权（桌面设置 →「小组件授权」）：开发者选项关着、USB 调试开着时直接连接；系统对话框「允许」后 grantbind 生效，USB 调试保持原值，密钥删除（ADR-010）", "M3")
+def d331(ctx):
+    from .checks45 import open_qs
+    ctx.F.install("sky")
+    dev0 = ctx.dev.sh("settings get global development_settings_enabled").strip()
+    adb0 = ctx.dev.sh("settings get global adb_enabled").strip()
+    for cmd in REVOKE:                                       # 尽力撤销；撤销不了（A-012）也照样验证
+        ctx.dev.sh(cmd)
+    revoked = not bind_granted(ctx)
+    try:
+        # 验收经 adb 连接，USB 调试不能关；只关开发者选项（有的固件允许“开发者选项关、USB 调试开”）
+        ctx.dev.sh("settings put global development_settings_enabled 0")
+        open_qs(ctx)
+        need(ctx.L.seek("qs:launcher_settings", ("DOWN", "UP"), 20), "快速设置里找不到「桌面设置」")
+        ctx.L.press("OK")
+        wait_state(ctx, lambda s: s.get("page") == "settings", 3)
+        need(ctx.L.seek("settings:widget_auth", ("DOWN",), 40) or ctx.L.seek("settings:widget_auth", ("UP",), 40),
+             "桌面设置里找不到「小组件授权」（settings:widget_auth）")
+        ctx.L.press("OK", settle=False)
+        st = wait_state(ctx, lambda s: s.get("page") == "local_auth", 4)
+        need(st.get("page") == "local_auth", f"「小组件授权」后 page={st.get('page')}")
+        la = st.get("localAuth") or {}
+        need(la.get("adbWasEnabled") is (adb0 == "1"), f"localAuth.adbWasEnabled={la.get('adbWasEnabled')}，USB 调试原值 {adb0}")
+        st, note = local_auth_run(ctx)
+        la = st.get("localAuth") or {}
+        if la.get("state") == "failed" and note == "port":
+            img, tree, st = ctx.snap("port-error")
+            for t in ("local_auth:retry", "local_auth:other"):
+                need(tree.find(t), f"端口不通时缺少 {t}")
+            raise Skip("本机没有监听 5555（真机项，PLAN 4.1）；已确认端口错误界面有「重试」与「其他方式」")
+        need(la.get("state") == "done", f"本机授权没有完成：localAuth={la}（{note}）")
+        img, tree, st = ctx.snap("done")
+        need(bind_granted(ctx), "授权完成后 dumpsys appwidget 的 Grants 里没有桌面")
+        need(la.get("keyPresent") is False, f"授权完成后 keyPresent={la.get('keyPresent')}，密钥应已删除")
+        need(ctx.dev.sh("settings get global adb_enabled").strip() == adb0, "授权后 USB 调试没有保持原值")
+        need(ctx.dev.sh("settings get global development_settings_enabled").strip() == "0", "授权流程改动了开发者选项")
+        need(ctx.L.seek("local_auth:done", ("DOWN", "UP", "RIGHT", "LEFT"), 8), "到不了 local_auth:done")
+        ctx.L.press("OK")
+        st = wait_state(ctx, lambda s: s.get("page") == "settings", 3)
+        need(st.get("page") == "settings", f"「完成」后 page={st.get('page')}，应回到桌面设置")
+        notes = [x for x in (note, "" if revoked else "撤销不了原有授权（A-012），在已授权状态下验证") if x]
+        return PASS, "；".join(notes)
+    finally:
+        if dev0 in ("0", "1"):
+            ctx.dev.sh(f"settings put global development_settings_enabled {dev0}")
+        else:
+            ctx.dev.sh("settings delete global development_settings_enabled")
+
+
+@check("D332", "授权页「其他方式」→「用电脑授权」：显示 grantbind 命令（--user 0），执行后「完成」添加成功", "M3")
+def d332(ctx):
+    ctx.F.install("pulse")
+    if ctx.flags.get("bindHandler"):
+        raise Skip("设备有 ACTION_APPWIDGET_BIND 处理者，走系统确认界面（路径 2）")
+    need_unbound(ctx)
+    open_picker(ctx)
+    prov = provider("pulse", "MusicWidget")
+    pick(ctx, prov)
+    wait_state(ctx, lambda s: ctx.L.focus(s) == "picker:auth:local", 3)
+    need(ctx.L.seek("picker:auth:other", ("DOWN", "UP"), 4), "授权页到不了 picker:auth:other")
+    ctx.L.press("OK")
+    adb_path(ctx, prov)

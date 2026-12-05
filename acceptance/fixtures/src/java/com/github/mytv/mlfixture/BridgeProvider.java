@@ -20,7 +20,8 @@ import java.util.Set;
 /**
  * Series bridge v1: action com.github.mytv.action.LAUNCHER_BRIDGE, authority PKG.launcherbridge.
  * call(): hello / init / approve / hide. query(): /channels, /preview_programs,
- * /watch_next_programs, with rows only on API < 26 or without TvProvider.
+ * /watch_next_programs, with rows only on API < 26, without TvProvider, or while this app
+ * has no channel of its own in TvProvider (e.g. after unpublish).
  * Every access is logged with the caller package and certificate.
  */
 public class BridgeProvider extends ContentProvider {
@@ -132,7 +133,7 @@ public class BridgeProvider extends ContentProvider {
         String table = uri.getLastPathSegment();
         JSONObject e = Fx.j("path", uri.getPath());
         boolean ok = check(e);
-        boolean serve = Build.VERSION.SDK_INT < 26 || !Fx.hasTvProvider(c);
+        boolean serve = Build.VERSION.SDK_INT < 26 || !Fx.hasTvProvider(c) || !Tv.hasOwnChannels(c);
         Fx.put(e, "serve", serve);
         if (!ok) {
             Fx.put(e, "accepted", false);
