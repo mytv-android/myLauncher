@@ -188,7 +188,14 @@ object StateHub {
         root.put("widgets", widgetsProvider?.invoke() ?: JSONArray())
         root.put("watchlist", JSONArray(state.watchlist))
         root.put("hiddenApps", JSONArray(state.hiddenApps))
-        root.put("series", JSONArray())
+        root.put(
+            "series",
+            JSONArray().apply {
+                state.series.forEach { pkg ->
+                    put(JSONObject().put("pkg", pkg).put("trusted", true).put("protocol", 1))
+                }
+            },
+        )
         root.put("organizer", organizerProvider?.invoke() ?: JSONObject().put("running", false))
         root.put(
             "storage",

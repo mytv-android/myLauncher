@@ -128,7 +128,8 @@ fun HomeScreen(
     val focusTag = focus.current?.tag
     val density = LocalDensity.current
     val layout = homeLayout(rows, focusTag, forceHero)
-    val heroFocused = !forceHero && focusTag?.startsWith("hero:") == true
+    // HOME 之后（forceHero）焦点也在 Hero 主按钮上，按钮照常出现
+    val heroFocused = focusTag?.startsWith("hero:") == true
     val hasHero = heroItems.isNotEmpty() || moment != null
 
     // 各行的 y：Hero 态第一行标题在 287；浏览态焦点行卡片顶在 236
@@ -416,6 +417,24 @@ private fun HeroPanel(
                 MomentText(moment)
             }
         }
+        val credit = moment?.credit
+        if (hero == null && !credit.isNullOrBlank()) {
+            // 必应署名常显：y 266 右对齐（v4 §3.5）
+            Text(
+                text = credit,
+                color = Color.White.copy(alpha = 0.72f),
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.End,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .offset(y = 16.dp)
+                    .padding(end = RowLeft)
+                    .widthIn(max = 360.dp)
+                    .testTag("wallpaper:copyright"),
+            )
+        }
         // 按钮行 y 233–265，页码点在同一行右对齐 x 902；焦点不在 Hero 时透明（仍可接收焦点请求）
         Row(
             modifier = Modifier
@@ -661,10 +680,11 @@ private fun HomeRow(
     val configuration = LocalConfiguration.current
     val isChannelRow = row.id.startsWith("ch:")
     val screenPx = with(density) { configuration.screenWidthDp.dp.roundToPx() }
-    var channelScroll by remember(row.id) { mutableIntStateOf(0) }
+    val marginPx = with(density) { RowLeft.roundToPx() }
+    // 行首对齐左边距；之后焦点项保持在屏内即可
+    var channelScroll by remember(row.id) { mutableIntStateOf(marginPx) }
     val target = if (isChannelRow && row.items.isNotEmpty()) {
         // 频道行：焦点项保持在屏内即可，不贴左
-        val marginPx = with(density) { RowLeft.roundToPx() }
         val totalPx = with(density) { (starts.last() + widths.last()).dp.roundToPx() }
         val focusItem = row.items.getOrNull(focusedIndex) ?: row.items.first()
         val itemPx = with(density) { itemWidth(focusItem).dp.roundToPx() }

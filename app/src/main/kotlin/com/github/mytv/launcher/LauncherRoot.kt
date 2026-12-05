@@ -347,6 +347,25 @@ fun LauncherRoot(model: LauncherModel) {
                 return
             }
         }
+        if (model.page == "channels" && model.overlay == null && tag != null &&
+            (tag.startsWith("channels:") || (tag.startsWith("nav:") && direction == FocusDirection.Down))
+        ) {
+            // 管理频道页是一列：上下按列表顺序，第一项再往上回到「主页」Tab；没有左右
+            val order = model.channelsFocusOrder()
+            val index = order.indexOf(tag)
+            val target = when (direction) {
+                FocusDirection.Down -> if (index >= 0) order.getOrNull(index + 1) else order.firstOrNull()
+                FocusDirection.Up -> if (index > 0) order[index - 1] else if (index == 0) "nav:home" else null
+                else -> null
+            }
+            if (target != null) {
+                focus.request(target)
+                playNav(direction)
+            } else {
+                playInvalid()
+            }
+            return
+        }
         if (direction == FocusDirection.Down && tag != null) {
             val targetPage = when (tag) {
                 "nav:home" -> "home"

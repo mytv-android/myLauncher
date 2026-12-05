@@ -55,6 +55,10 @@ import com.github.mytv.data.channels.WatchNextEntry
 import com.github.mytv.data.channels.WatchNextRepository
 import com.github.mytv.data.channels.WatchlistRepository
 import com.github.mytv.data.media.AmbientPlaylist
+import com.github.mytv.data.media.BingDailyImage
+import com.github.mytv.data.media.BingStoredImage
+import com.github.mytv.data.media.HttpBingDownloader
+import com.github.mytv.data.media.HttpBingFeed
 import com.github.mytv.data.media.AmbientResume
 import com.github.mytv.data.media.SharedPreferencesAmbientResumeStore
 import com.github.mytv.data.restricted.PinVerifyResult
@@ -92,6 +96,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.withContext
 
 private const val WEATHER_VISIBLE_MS = 3L * 60 * 60 * 1000
 private const val PERMISSION_READ_TV_LISTINGS = "android.permission.READ_TV_LISTINGS"
@@ -151,6 +159,8 @@ data class LauncherSnapshot(
     val tvListingsGranted: Boolean = false,
     val rows: List<RowSnapshot>,
     val approvals: List<ChannelApproval> = emptyList(),
+    /** 已发现的可信系列应用直连包名；发现时已做证书校验，协议版本为 1。 */
+    val series: List<String> = emptyList(),
     val watchlist: List<String>,
     val hiddenApps: List<String>,
     val folders: List<FolderSnapshot>,
@@ -260,6 +270,9 @@ class LauncherModel(context: Context) {
         private set
     var channelApprovals by mutableStateOf<List<ChannelApproval>>(emptyList())
         private set
+
+    /** 已发现且证书可信的系列应用直连（状态接口 `series`）。 */
+    private var seriesPackages by mutableStateOf<List<String>>(emptyList())
     var programMenu by mutableStateOf<ChannelProgram?>(null)
         private set
     var backdropSource by mutableStateOf<BackdropSource>(BackdropSource.None)
@@ -294,6 +307,16 @@ class LauncherModel(context: Context) {
     private val tvProviderPresent: Boolean by lazy { channelRepo.tvProviderPresent() }
 
     private val recentPrefs = appContext.getSharedPreferences("launcher_recent", Context.MODE_PRIVATE)
+
+    private val bing = BingDailyImage(
+        java.io.File(appContext.filesDir, "bing"),
+        HttpBingFeed(),
+        HttpBingDownloader(),
+    )
+
+    /** 必应每日一图（v3 §13）：「此刻」卡的背景，署名常显；没有时用内置壁纸。 */
+    var bingImage by mutableStateOf<Pair<String, String>?>(null)
+        private set
 
     /** 最近从桌面打开的应用（「此刻」卡的「打开「X」」）。 */
     var recentPackage by mutableStateOf(recentPrefs.getString(KEY_RECENT_APP, null))
@@ -496,6 +519,7 @@ class LauncherModel(context: Context) {
                 clock = clockText,
                 dateLine = listOfNotNull(dateText, lunarText, weather).filter { it.isNotBlank() }.joinToString(" · "),
                 openLabel = recent?.label,
+                credit = bingImage?.second?.takeIf { it.isNotBlank() },
             )
         }
 
@@ -542,8 +566,17 @@ class LauncherModel(context: Context) {
             channelRepo.onPermissionChanged()
             channelsRepo.onPermissionChanged()
             if (page == "channels" && focus.current?.tag == "channels:perm") {
-                val first = channelEntries.firstOrNull()?.let { "channels:${it.packageName}:${it.key}" }
-                focus.request(first ?: "nav:home")
+                // 「允许」按钮随授予消失；频道是异步重读的，读到后焦点落到第一个频道，
+                // 不先退到顶栏（停在 Tab 上会切页）。5 秒内仍没有频道才回到「主页」Tab。
+                // 按钮消失时 Compose 会把焦点交给顶栏第一项；用户这期间没按键，就仍由这里落焦点
+                val version = userActionVersion
+                scope.launch {
+                    val first = withTimeoutOrNull(5_000L) {
+                        snapshotFlow { manageChannels().firstOrNull() }.filterNotNull().first()
+                    }
+                    if (page != "channels" || userActionVersion != version) return@launch
+                    focus.request(first?.let { "channels:${it.packageName}:${it.key}" } ?: "nav:home")
+                }
             }
         }
     }
@@ -623,6 +656,9 @@ class LauncherModel(context: Context) {
             channelRepo.approvals.collect { channelApprovals = it }
         }
         scope.launch {
+            seriesRepo.providers.collect { list -> seriesPackages = list.map { it.packageName }.distinct().sorted() }
+        }
+        scope.launch {
             channelsRepo.loaded.collect { channelsLoaded = it }
         }
         scope.launch {
@@ -631,6 +667,7 @@ class LauncherModel(context: Context) {
         scope.launch {
             watchlistRepo.entries.collect { watchlistEntries = it }
         }
+        scope.launch { bingLoop() }
         scope.launch {
             // Hero 态的背景是当前精选的海报或壁纸（v4 §3.6）：精选换了、来源刚读到时跟着换
             snapshotFlow { Pair(page, heroBackdrop()) }.collect {
@@ -1646,8 +1683,29 @@ class LauncherModel(context: Context) {
     /** Hero 态的背景：精选的海报（没有海报时用壁纸），「此刻」卡用壁纸。 */
     private fun heroBackdrop(): BackdropSource? = when {
         hero != null -> hero?.entry?.posterArtUri?.let { BackdropSource.Artwork(it) } ?: BackdropSource.Wallpaper
-        momentHero != null -> BackdropSource.Wallpaper
+        momentHero != null -> bingImage?.let { BackdropSource.Artwork(it.first) } ?: BackdropSource.Wallpaper
         else -> null
+    }
+
+    private fun publishBing(images: List<BingStoredImage>) {
+        val image = images.firstOrNull() ?: return
+        val file = java.io.File(java.io.File(appContext.filesDir, "bing"), image.fileName)
+        if (file.exists()) bingImage = android.net.Uri.fromFile(file).toString() to image.copyright
+    }
+
+    /** 每天最多请求一次（BingDailyImage 自己限流）；失败时保留已下载的图。 */
+    private suspend fun bingLoop() {
+        publishBing(withContext(Dispatchers.IO) { bing.images() })
+        while (true) {
+            val height = appContext.resources.displayMetrics.heightPixels
+            when (val result = withContext(Dispatchers.IO) { bing.refresh(height) }) {
+                is com.github.mytv.data.media.BingRefresh.Ready -> publishBing(result.images)
+                is com.github.mytv.data.media.BingRefresh.SkippedForToday -> publishBing(result.images)
+                is com.github.mytv.data.media.BingRefresh.Fallback -> publishBing(result.images)
+                else -> Unit
+            }
+            delay(3 * 60 * 60_000L)
+        }
     }
 
     private fun isHomeHeroMode(tag: String): Boolean =
@@ -2114,18 +2172,29 @@ class LauncherModel(context: Context) {
     }
 
     fun launchWatchNext(entry: WatchNextEntry) {
-        val raw = entry.intentUri ?: return
+        launchOwnedIntent(entry.intentUri, entry.packageName)
+    }
+
+    /**
+     * 打开节目的 INTENT_URI（PLAN 补充规则 5）：解析出的目标包名必须等于该行的 package_name。
+     * 显式写了组件或包名的，必须就是该行的应用；只有 URI 的（如 `bugvideo://video/1`），
+     * 限定由该行的应用处理，它处理不了就不跳转，不交给其他应用。
+     */
+    private fun launchOwnedIntent(raw: String?, owner: String) {
+        if (raw.isNullOrBlank()) return
         val intent = try {
             Intent.parseUri(raw, Intent.URI_INTENT_SCHEME)
         } catch (_: Exception) {
             return
         }
-        val target = intent.component?.packageName ?: intent.`package`
-        if (target != entry.packageName) return
+        intent.selector = null
+        val explicit = intent.component?.packageName ?: intent.`package`
+        if (explicit != null && explicit != owner) return
+        if (explicit == null) intent.setPackage(owner)
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         try {
             appContext.startActivity(intent)
-            noteRecent(target)
+            noteRecent(owner)
         } catch (_: Exception) {
         }
     }
@@ -2195,7 +2264,22 @@ class LauncherModel(context: Context) {
         return result
     }
 
-    fun manageChannels(): List<ChannelEntry> = channelEntries
+    /**
+     * 管理频道页的顺序（v4 §4.4）：系列应用在前，再按应用名、频道 _id。
+     * 与批准状态无关，切换开关时列表不重排，焦点下的条目不变。
+     */
+    fun manageChannels(): List<ChannelEntry> = channelEntries.sortedWith(
+        compareByDescending<ChannelEntry> { it.series }
+            .thenBy(String.CASE_INSENSITIVE_ORDER) { appOf(it.packageName)?.label ?: it.packageName }
+            .thenBy { it.packageName }
+            .thenBy { it.id }
+            .thenBy { it.title },
+    )
+
+    /** 管理频道页可聚焦项的上下顺序：权限行的「允许」（需要时），然后是各频道。 */
+    fun channelsFocusOrder(): List<String> =
+        listOfNotNull("channels:perm".takeIf { tvListingsApplicable() && !tvListingsGranted }) +
+            manageChannels().map { "channels:${it.packageName}:${it.key}" }
 
     fun toggleChannel(pkg: String, key: String) {
         val current = channelApprovals.firstOrNull {
@@ -2224,12 +2308,7 @@ class LauncherModel(context: Context) {
         overlay = null
         page = "channels"
         homeReset = false
-        val first = if (tvProviderPresent && !tvListingsGranted) {
-            "channels:perm"
-        } else {
-            channelEntries.firstOrNull()?.let { "channels:${it.packageName}:${it.key}" }
-        }
-        focus.request(first ?: "nav:home")
+        focus.request(channelsFocusOrder().firstOrNull() ?: "nav:home")
         persistSoon()
     }
 
@@ -2248,20 +2327,7 @@ class LauncherModel(context: Context) {
     }
 
     fun launchProgram(program: ChannelProgram) {
-        val raw = program.intentUri ?: return
-        val intent = try {
-            Intent.parseUri(raw, Intent.URI_INTENT_SCHEME)
-        } catch (_: Exception) {
-            return
-        }
-        val target = intent.component?.packageName ?: intent.`package`
-        if (target != program.packageName) return
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        try {
-            appContext.startActivity(intent)
-            noteRecent(target)
-        } catch (_: Exception) {
-        }
+        launchOwnedIntent(program.intentUri, program.packageName)
     }
 
     fun appRowItems(): List<HomeItem> {
@@ -2342,6 +2408,7 @@ class LauncherModel(context: Context) {
             tvListingsGranted = tvListingsGranted,
             rows = currentRows(),
             approvals = channelApprovals,
+            series = seriesPackages,
             watchlist = watchlistEntries.map { it.watchlistKey },
             hiddenApps = hiddenApps.sorted(),
             folders = folders.map { FolderSnapshot(it.id, it.name, it.apps) },

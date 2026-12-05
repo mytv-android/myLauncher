@@ -81,6 +81,8 @@ data class MomentHero(
     val clock: String,
     val dateLine: String,
     val openLabel: String?,
+    /** 背景是必应每日一图时的署名（copyright 原文），常显。 */
+    val credit: String? = null,
 )
 
 /**
