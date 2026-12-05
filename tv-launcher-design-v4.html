@@ -1,0 +1,1783 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>myLauncher 设计稿 v4</title>
+<meta name="description" content="myLauncher 设计稿 v4（提案）：首页按 Google TV 骨架重排并且永不留空；应用推送的频道按 Android TV 规则默认上屏；第三方小组件改为在电视上完成一次本机授权，不再需要电脑。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto+Flex:opsz,wdth,wght@8..144,25..151,100..1000&family=Roboto+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;700;900&display=swap">
+<style>
+:root{
+  --bg:#f7f7fb; --bg-2:#f0f1f6; --card:#ffffff; --sunk:#eceef4;
+  --fg:#1a1c20; --fg-2:#44474f; --line:#c9cbd4; --line-strong:#757780;
+  --accent:#2b5bb5; --on-accent:#fff; --accent-soft:#d9e2ff; --on-accent-soft:#001a42;
+  --code-bg:#15171b; --code-fg:#e2e2e8;
+  --ok:#1b7a4c; --ok-bg:#dff3e7; --warn:#8f5200; --warn-bg:#fdeed9; --bad:#b3261e; --bad-bg:#fbe3e1;
+  --font-body:"Roboto Flex","Noto Sans SC","Microsoft YaHei UI","PingFang SC",system-ui,sans-serif;
+  --font-mono:"Roboto Mono","Cascadia Code",Consolas,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#111317; --bg-2:#1a1c20; --card:#1e2024; --sunk:#0c0e12;
+    --fg:#e2e2e8; --fg-2:#c5c6d0; --line:#3a3d45; --line-strong:#8f9099;
+    --accent:#afc6ff; --on-accent:#002e6a; --accent-soft:#004395; --on-accent-soft:#d9e2ff;
+    --code-bg:#0c0e12; --code-fg:#e2e2e8;
+    --ok:#86d8a8; --ok-bg:#12331f; --warn:#ffc27a; --warn-bg:#3a2608; --bad:#f2b8b5; --bad-bg:#3d1311;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#111317; --bg-2:#1a1c20; --card:#1e2024; --sunk:#0c0e12;
+  --fg:#e2e2e8; --fg-2:#c5c6d0; --line:#3a3d45; --line-strong:#8f9099;
+  --accent:#afc6ff; --on-accent:#002e6a; --accent-soft:#004395; --on-accent-soft:#d9e2ff;
+  --code-bg:#0c0e12; --code-fg:#e2e2e8;
+  --ok:#86d8a8; --ok-bg:#12331f; --warn:#ffc27a; --warn-bg:#3a2608; --bad:#f2b8b5; --bad-bg:#3d1311;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:16px;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--font-body);font-size:16px;line-height:1.75;padding:0 16px}
+a{color:var(--accent);text-underline-offset:3px}
+code,kbd,pre{font-family:var(--font-mono)}
+h1,h2,h3,h4{margin:0;text-wrap:balance}
+h1{font-size:clamp(30px,4.6vw,54px);line-height:1.08;font-weight:780;letter-spacing:-.02em;font-stretch:110%}
+h2{font-size:clamp(23px,2.6vw,30px);line-height:1.25;font-weight:720;margin:0 0 8px}
+h3{font-size:18.5px;line-height:1.4;font-weight:680;margin:30px 0 8px}
+p{margin:10px 0}
+ul,ol{padding-left:22px;margin:10px 0}
+li{margin:4px 0}
+strong{font-weight:680}
+code.i{font-size:.86em;background:var(--sunk);padding:1px 6px;border-radius:6px;overflow-wrap:anywhere}
+.muted{color:var(--fg-2)}
+.wrap{max-width:1360px;margin:0 auto}
+.mast{padding:40px 0 22px;display:grid;gap:16px}
+.eyebrow{font-size:12px;font-weight:650;letter-spacing:.12em;color:var(--fg-2);display:flex;gap:14px;flex-wrap:wrap}
+.eyebrow b{color:var(--accent)}
+.thesis{font-size:clamp(16px,1.5vw,18.5px);line-height:1.7;color:var(--fg-2);max-width:900px;margin:0}
+.thesis strong{color:var(--fg)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{font-size:13px;line-height:1;padding:8px 12px;border-radius:999px;border:1px solid var(--line);color:var(--fg-2);background:var(--card);white-space:nowrap}
+.chip.key{background:var(--accent-soft);color:var(--on-accent-soft);border-color:transparent;font-weight:650}
+
+/* prototype band */
+.proto{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:18px;align-items:start;padding-bottom:10px}
+.stage{position:relative;width:100%;aspect-ratio:16/9;border-radius:16px;overflow:hidden;background:#06070a;box-shadow:0 0 0 1px color-mix(in srgb,var(--fg) 14%,transparent),0 30px 60px -30px rgba(0,0,0,.55);outline:none;cursor:default}
+.stage:focus-visible{box-shadow:0 0 0 3px var(--accent)}
+.cap-under{font-size:13.5px;color:var(--fg-2);margin:10px 2px 0}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:16px;display:grid;gap:14px;font-size:13.5px;line-height:1.5;min-width:0}
+.panel h2{font-size:15.5px;margin:0}
+.ctl{display:grid;gap:6px}
+.ctl-label{font-size:12px;font-weight:650;color:var(--fg-2);letter-spacing:.04em}
+.seg{display:flex;flex-wrap:wrap;gap:3px;background:var(--sunk);border-radius:14px;padding:3px}
+.seg button{flex:1 1 auto;font:inherit;font-size:12px;line-height:1.2;padding:7px 8px;border:0;border-radius:11px;color:var(--fg-2);background:transparent;cursor:pointer;white-space:nowrap}
+.seg button.on{background:var(--accent);color:var(--on-accent);font-weight:650;border-radius:8px}
+.readout{font-family:var(--font-mono);font-size:11px;line-height:1.5;background:var(--sunk);border-radius:12px;padding:10px;white-space:pre-wrap;word-break:break-all;max-height:220px;overflow:auto;color:var(--fg-2)}
+
+/* doc layout */
+.docgrid{display:grid;grid-template-columns:210px minmax(0,1fr);gap:40px;padding:26px 0 80px}
+.toc{position:sticky;top:16px;align-self:start;font-size:13.5px;line-height:1.5}
+.toc b{display:block;font-size:12px;letter-spacing:.1em;color:var(--fg-2);margin-bottom:8px}
+.toc a{display:block;color:var(--fg-2);text-decoration:none;padding:5px 10px;border-radius:10px}
+.toc a:hover{background:var(--sunk);color:var(--fg)}
+main{min-width:0;max-width:900px}
+section.doc{padding:26px 0 18px;border-top:1px solid var(--line)}
+section.doc:first-child{border-top:0;padding-top:0}
+.num{font-family:var(--font-mono);font-size:12.5px;color:var(--accent);letter-spacing:.08em;display:block;margin-bottom:4px}
+.tbl{overflow-x:auto;margin:14px 0;border:1px solid var(--line);border-radius:14px}
+table{border-collapse:collapse;width:100%;font-size:14px;line-height:1.55}
+th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--line)}
+th{font-size:12.5px;font-weight:680;color:var(--fg-2);background:var(--bg-2);white-space:nowrap}
+tr:last-child td{border-bottom:0}
+td code,li code,p code{font-size:.86em;background:var(--sunk);padding:1px 5px;border-radius:5px;overflow-wrap:anywhere}
+.callout{border-radius:14px;padding:12px 16px;margin:14px 0;font-size:14.5px;line-height:1.65;background:var(--sunk);border-left:4px solid var(--line-strong)}
+.callout.bad{background:var(--bad-bg);border-left-color:var(--bad)}
+.callout.ok{background:var(--ok-bg);border-left-color:var(--ok)}
+.callout.warn{background:var(--warn-bg);border-left-color:var(--warn)}
+.callout b.t{display:block;margin-bottom:2px}
+pre{background:var(--code-bg);color:var(--code-fg);border-radius:14px;padding:14px 16px;overflow-x:auto;font-size:12.5px;line-height:1.6;margin:14px 0}
+pre .c{color:#8f9bb3}
+pre .k{color:#ffb4a9}
+pre .s{color:#a6e3a1}
+.pill{display:inline-block;font-size:12px;font-weight:650;padding:2px 8px;border-radius:999px;background:var(--sunk);color:var(--fg-2);white-space:nowrap}
+.pill.new{background:var(--accent-soft);color:var(--on-accent-soft)}
+.pill.chg{background:var(--warn-bg);color:var(--warn)}
+.pill.same{background:var(--ok-bg);color:var(--ok)}
+.pill.del{background:var(--bad-bg);color:var(--bad)}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin:16px 0}
+figure{margin:0}
+figure img{width:100%;display:block;border-radius:12px;border:1px solid var(--line)}
+figcaption{font-size:13px;color:var(--fg-2);margin-top:6px;line-height:1.5}
+.flow{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch;margin:16px 0}
+.flow .st{flex:1 1 130px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px;font-size:13px;line-height:1.5}
+.flow .st b{display:block;font-size:13.5px;margin-bottom:2px}
+.flow .ar{align-self:center;color:var(--line-strong);font-size:18px}
+@media (max-width:1040px){
+  .proto{grid-template-columns:1fr}
+  .docgrid{grid-template-columns:1fr;gap:10px}
+  .toc{position:static;display:flex;flex-wrap:wrap;gap:4px}
+  .toc b{width:100%}
+}
+
+/* ================= TV prototype (960×540dp 画布，1dp = 1px 后整体缩放) ================= */
+@property --h{syntax:'<number>';inherits:true;initial-value:220}
+.tv{position:absolute;left:0;top:0;width:960px;height:540px;transform-origin:0 0;overflow:hidden;
+  --h:220;transition:--h .6s cubic-bezier(.2,0,0,1);
+  --bg0:hsl(var(--h) 14% 7%);--on:#eceef1;--on2:hsl(var(--h) 8% 70%);
+  --pri:hsl(var(--h) 78% 81%);--onpri:hsl(var(--h) 60% 14%);--tonal:hsl(var(--h) 16% 22% / .92);
+  --glass:hsl(var(--h) 14% 18% / .62);--panel:hsl(var(--h) 12% 13% / .94);
+  background:var(--bg0);color:var(--on);font-family:"Noto Sans SC","Microsoft YaHei UI","PingFang SC",system-ui,sans-serif;
+  user-select:none;-webkit-user-select:none;line-height:1.35}
+.tv *{box-sizing:border-box}
+.tv svg{display:block}
+.tv [data-id]{cursor:pointer}
+.bd{position:absolute;right:0;top:0;width:700px;height:400px;background-size:cover;background-position:center;opacity:0;transition:opacity .9s ease}
+.bd.on{opacity:1}
+.tv[data-mode=browse] .bd{left:-90px;top:-90px;right:-90px;bottom:-90px;width:auto;height:auto;filter:blur(46px) saturate(150%) brightness(.55)}
+.scrim{position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(90deg,var(--bg0) 0,var(--bg0) 24%,hsl(var(--h) 14% 7% / .55) 50%,transparent 78%),
+             linear-gradient(0deg,var(--bg0) 0,var(--bg0) 27%,hsl(var(--h) 14% 7% / .4) 46%,transparent 66%),
+             linear-gradient(180deg,hsl(var(--h) 14% 7% / .5) 0,transparent 22%)}
+.tv[data-mode=browse] .scrim{background:linear-gradient(180deg,rgba(0,0,0,.25),rgba(0,0,0,.45))}
+.layer{position:absolute;inset:0}
+
+/* top bar */
+.topbar{position:absolute;left:54px;right:54px;top:26px;height:32px;display:flex;justify-content:space-between;align-items:center;z-index:20;transition:transform .45s cubic-bezier(.2,0,0,1),opacity .3s}
+.tv[data-mode=browse] .topbar{transform:translateY(-80px);opacity:0}
+.tabs{display:flex;gap:6px;align-items:center}
+.tab{height:32px;padding:0 14px;border-radius:16px;font-size:16px;font-weight:500;color:hsl(var(--h) 8% 80%);display:flex;align-items:center;gap:6px;transition:background-color .2s,color .2s}
+.tab.srch{padding-left:8px}
+.tab.sel{background:rgba(255,255,255,.16);color:#fff}
+.tab.focused{background:#fff;color:#15171a}
+.tools{display:flex;align-items:center;gap:8px;height:32px}
+.tool{width:32px;height:32px;border-radius:16px;display:grid;place-items:center;transition:background-color .2s}
+.tool.focused{background:#fff;color:#15171a}
+.tsep{width:4px}
+.twx{display:flex;align-items:center;gap:5px;font-size:16px;font-variant-numeric:tabular-nums}
+.tclock{font-size:18px;font-weight:500;margin:0 2px 0 10px;font-variant-numeric:tabular-nums}
+
+/* hero */
+.hero{position:absolute;left:54px;top:84px;width:470px;transition:opacity .35s,transform .45s cubic-bezier(.2,0,0,1)}
+.tv[data-mode=browse] .hero{opacity:0;transform:translateY(-40px);pointer-events:none}
+.hsrc{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--on2);height:18px}
+.hsrc i{width:18px;height:18px;border-radius:5px;display:block}
+.htitle{font-size:30px;line-height:1.15;font-weight:700;margin:8px 0 6px;letter-spacing:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.hmeta{font-size:15px;color:#fff;display:flex;gap:10px;align-items:center}
+.hdesc{font-size:14px;line-height:1.45;color:hsl(var(--h) 6% 72%);margin-top:4px;width:430px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:40px}
+.hbtns{display:flex;gap:8px;margin-top:14px;height:32px;align-items:center;transition:opacity .25s}
+.tv[data-hf="0"] .hbtns{opacity:0}
+.btn{height:32px;padding:0 16px;border-radius:16px;background:rgba(255,255,255,.16);color:var(--on);font-weight:500;font-size:14px;display:flex;gap:6px;align-items:center;white-space:nowrap;
+  transition:transform .25s cubic-bezier(.3,1.4,.5,1),background-color .2s,color .2s}
+.btn.pri{background:rgba(255,255,255,.22)}
+.btn.focused{transform:scale(1.04);background:#fff;color:#15171a}
+.dots{display:flex;gap:5px;position:absolute;left:786px;bottom:13px}
+.dot{width:6px;height:6px;border-radius:3px;background:rgba(255,255,255,.35);transition:width .35s cubic-bezier(.2,0,0,1),background-color .3s}
+.dot.on{width:18px;background:var(--on)}
+.moment-clock{font-size:64px;line-height:1;font-weight:300;letter-spacing:-.02em;font-variant-numeric:tabular-nums;margin:6px 0 10px}
+.credit{position:absolute;right:54px;top:296px;font-size:11.5px;color:rgba(236,238,241,.62);transition:opacity .3s}
+.tv[data-mode=browse] .credit{opacity:0}
+
+/* browse header */
+.info{position:absolute;left:48px;top:44px;width:560px;opacity:0;transform:translateY(20px);transition:opacity .35s,transform .45s cubic-bezier(.2,0,0,1);pointer-events:none}
+.tv[data-mode=browse] .info{opacity:1;transform:none}
+.info .ititle{font-size:30px;line-height:1.15;font-weight:800;margin:8px 0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.info .idesc{font-size:14px;line-height:1.6;color:hsl(var(--h) 8% 82%);margin-top:6px;width:500px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+
+/* rows */
+.rows{position:absolute;inset:0;pointer-events:none}
+.row{position:absolute;left:0;top:0;width:960px;transition:transform .5s cubic-bezier(.2,0,0,1),opacity .35s;pointer-events:auto}
+.row.gone{opacity:0;pointer-events:none}
+.rtitle{position:absolute;left:54px;top:0;height:20px;font-size:13.5px;font-weight:500;color:hsl(var(--h) 6% 86%);display:flex;align-items:center;gap:8px;white-space:nowrap}
+.rtitle i{width:18px;height:18px;border-radius:5px;display:block}
+.rtitle .m{color:var(--on2);font-weight:500}
+.track{position:absolute;left:54px;top:32px;display:flex;gap:12px;align-items:flex-start;transition:transform .45s cubic-bezier(.2,0,0,1)}
+.card{position:relative;flex:none;border-radius:8px;transform-origin:left center;transition:transform .3s cubic-bezier(.2,0,0,1),margin .3s cubic-bezier(.2,0,0,1),box-shadow .2s}
+.card .art{position:absolute;inset:0;border-radius:inherit;overflow:hidden;background-size:cover;background-position:center}
+.card .art::after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,rgba(0,0,0,.62) 0,transparent 52%)}
+.card .ctitle{position:absolute;left:10px;right:10px;bottom:9px;font-size:15px;font-weight:800;letter-spacing:.02em;line-height:1.25;z-index:1;text-shadow:0 1px 3px rgba(0,0,0,.5);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.card.focused{transform:scale(var(--fs,1.2));margin-right:var(--fm,0px);z-index:5;box-shadow:0 14px 28px -10px rgba(0,0,0,.75)}
+.tv.hc .card.focused,.tv.hc .gitem.focused{box-shadow:0 0 0 4px #fff,0 0 0 6px #000}
+.card .cap{position:absolute;left:0;top:calc(100% + 7px);white-space:nowrap;font-size:10.5px;line-height:1.45;opacity:0;transition:opacity .2s;color:var(--on2)}
+.card .cap b{display:block;font-size:13px;font-weight:600;color:var(--on)}
+.card .cap .src{display:flex;align-items:center;gap:4px}
+.card .cap .src i{width:10px;height:10px;border-radius:3px;display:block}
+.card .cap .m{color:var(--on2)}
+.card.focused .cap{opacity:1}
+.badge{position:absolute;left:8px;top:8px;width:20px;height:20px;border-radius:6px;z-index:1;box-shadow:0 1px 3px rgba(0,0,0,.4)}
+.live{position:absolute;right:6px;bottom:7px;z-index:1;font-size:10px;font-weight:700;padding:1px 5px;border-radius:3px;background:#e53935;color:#fff}
+.prog{position:absolute;left:10px;right:10px;bottom:7px;height:3px;border-radius:2px;background:rgba(255,255,255,.3);z-index:1}
+.prog b{position:absolute;left:0;top:0;bottom:0;border-radius:2px;background:var(--pri)}
+.card.wn .ctitle{bottom:16px}
+.banner{position:absolute;inset:0;border-radius:inherit;overflow:hidden;display:flex;align-items:center;justify-content:center;gap:calc(6px * var(--bs,1));padding:0 8px;color:#fff}
+.banner .g{width:calc(20px * var(--bs,1));height:calc(20px * var(--bs,1));flex:none}
+.banner .n{font-size:calc(13px * var(--bs,1));font-weight:800;letter-spacing:.01em;line-height:1.1;white-space:nowrap}
+.banner .my{font-size:calc(8.5px * var(--bs,1));font-weight:900;background:rgba(255,255,255,.92);color:#222;border-radius:calc(5px * var(--bs,1));padding:0 calc(4px * var(--bs,1)) 1px;margin-right:calc(-3px * var(--bs,1))}
+.folder{position:absolute;inset:0;border-radius:inherit;background:hsl(var(--h) 10% 20%);display:grid;grid-template-columns:repeat(3,1fr);gap:3px;padding:7% 22%}
+.folder span{border-radius:3px}
+.pillbtn{height:32px;padding:0 16px;border-radius:16px;background:rgba(255,255,255,.16);font-size:14px;font-weight:500;display:flex;align-items:center;transition:transform .3s cubic-bezier(.3,1.4,.5,1),border-radius .2s}
+.pillbtn.focused{background:#fff;color:#15171a}
+.wcard{position:absolute;inset:0;border-radius:inherit;overflow:hidden;background:var(--glass);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);padding:14px 16px}
+.wclock{font-size:40px;font-weight:300;line-height:1;font-variant-numeric:tabular-nums}
+.wsmall{font-size:12.5px;color:var(--on2);margin-top:6px}
+
+/* pages */
+.ptitle{position:absolute;left:54px;font-size:13.5px;font-weight:500;color:hsl(var(--h) 6% 86%)}
+.gitem{position:absolute;border-radius:8px;transform-origin:left center;transition:transform .3s cubic-bezier(.2,0,0,1),box-shadow .2s}
+.gitem.focused{transform:scale(var(--fs,1.28));z-index:5;box-shadow:0 14px 28px -10px rgba(0,0,0,.75)}
+.gitem .cap{position:absolute;left:0;right:0;text-align:center;top:calc(100% + 5px);font-size:10.5px;white-space:nowrap;opacity:0;transition:opacity .2s}
+.gitem.focused .cap{opacity:1}
+.addtile{position:absolute;inset:0;border-radius:inherit;border:2px dashed rgba(236,238,241,.3);display:grid;place-items:center;font-size:14px;color:var(--on2)}
+.gitem.focused .addtile{border-color:transparent;background:var(--on);color:#15171a}
+
+/* overlays */
+.scrimov{position:absolute;inset:0;background:rgba(0,0,0,.38);z-index:40}
+.sheet{position:absolute;right:16px;top:16px;bottom:16px;width:380px;border-radius:28px;background:var(--panel);backdrop-filter:blur(28px) saturate(150%);-webkit-backdrop-filter:blur(28px);z-index:41;padding:26px 22px;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+.sheet h3{font-size:22px;font-weight:780;margin:0 0 6px}
+.sheet .sub{font-size:13px;color:var(--on2);line-height:1.6;margin:0 0 14px}
+.opt{display:flex;align-items:center;gap:12px;min-height:48px;padding:8px 14px;border-radius:16px;font-size:14.5px;font-weight:600;margin-bottom:6px;background:hsl(var(--h) 12% 20% / .7);transition:transform .25s cubic-bezier(.3,1.4,.5,1),border-radius .2s}
+.opt .oi{width:30px;height:30px;border-radius:9px;flex:none}
+.opt .om{margin-left:auto;font-size:12.5px;color:var(--on2);font-weight:500}
+.opt.focused{background:var(--on);color:#15171a;transform:scale(1.03);border-radius:12px}
+.opt.focused .om{color:#3b3e44}
+.opt.pri:not(.focused){background:var(--pri);color:var(--onpri)}
+.oh{font-size:12px;font-weight:700;color:var(--on2);letter-spacing:.06em;margin:12px 4px 6px}
+.menu{position:absolute;z-index:41;width:220px;border-radius:22px;background:var(--panel);backdrop-filter:blur(28px);-webkit-backdrop-filter:blur(28px);padding:8px;box-shadow:0 20px 50px rgba(0,0,0,.55)}
+.menu .opt{min-height:42px;margin-bottom:2px;background:transparent}
+.menu .opt.focused{background:var(--on)}
+.toast{position:absolute;left:50%;bottom:30px;transform:translate(-50%,20px);opacity:0;z-index:60;padding:10px 20px;border-radius:20px;background:var(--panel);font-size:14px;transition:opacity .25s,transform .35s cubic-bezier(.2,0,0,1);white-space:nowrap;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+.qs{position:absolute;right:16px;top:16px;width:360px;border-radius:28px;background:var(--panel);backdrop-filter:blur(28px);-webkit-backdrop-filter:blur(28px);z-index:41;padding:20px;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+.qs .qh{font-size:13px;color:var(--on2);margin:0 0 12px}
+.qgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.qt{height:52px;border-radius:26px;background:hsl(var(--h) 12% 22%);display:flex;align-items:center;gap:10px;padding:0 16px;font-size:14px;font-weight:600;transition:transform .25s cubic-bezier(.3,1.4,.5,1),border-radius .2s}
+.qt.on{background:hsl(var(--h) 50% 32%);border-radius:16px}
+.qt.focused{box-shadow:0 0 0 3px #fff;transform:scale(1.04)}
+.qt small{display:block;font-size:11.5px;font-weight:500;color:var(--on2)}
+
+/* channel management page */
+.chlist{position:absolute;left:48px;top:96px;width:520px;transition:transform .45s cubic-bezier(.2,0,0,1)}
+.chgrp{display:flex;align-items:center;gap:10px;font-size:14px;font-weight:700;margin:18px 0 8px}
+.chgrp i{width:22px;height:22px;border-radius:7px;display:block}
+.chrow{display:flex;align-items:center;gap:10px;height:48px;padding:0 8px 0 16px;border-radius:16px;font-size:14.5px;margin-bottom:6px;background:hsl(var(--h) 12% 16% / .8);transition:transform .25s cubic-bezier(.3,1.4,.5,1)}
+.chrow .tg{margin-left:auto;height:32px;min-width:76px;padding:0 14px;border-radius:16px;display:grid;place-items:center;font-size:13px;font-weight:650;background:hsl(var(--h) 10% 26%);color:var(--on2)}
+.chrow .tg.on{background:var(--pri);color:var(--onpri);border-radius:10px}
+.chrow .pend{font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:8px;background:hsl(38 90% 60%);color:#2a1a00}
+.chrow.focused{box-shadow:0 0 0 3px #fff;transform:scale(1.02)}
+.chperm{display:flex;align-items:center;gap:12px;height:52px;padding:0 8px 0 16px;border-radius:18px;background:hsl(8 50% 24% / .85);font-size:14.5px;font-weight:600}
+.chperm.ok{background:hsl(140 30% 20% / .8)}
+.chperm .btn{margin-left:auto;height:36px}
+.chprev{position:absolute;left:600px;top:96px;width:312px}
+.chprev .pv{border-radius:12px;background-size:cover;background-position:center;margin-bottom:10px;position:relative;overflow:hidden}
+
+/* local authorization page */
+.authL{position:absolute;left:48px;top:64px;width:360px}
+.authL h1{font-size:30px;line-height:1.2;font-weight:800;margin:0 0 12px;letter-spacing:0;font-stretch:100%}
+.authL p{font-size:14px;line-height:1.7;color:hsl(var(--h) 8% 82%);margin:0 0 12px}
+.fp{font-family:"Roboto Mono",Consolas,monospace;font-size:12px;color:var(--on2);line-height:1.6}
+.authR{position:absolute;left:440px;top:56px;width:472px;border-radius:28px;background:var(--panel);padding:18px;box-shadow:0 20px 60px rgba(0,0,0,.4)}
+.step{display:flex;align-items:center;gap:12px;min-height:60px;padding:8px 8px 8px 12px;border-radius:18px;margin-bottom:6px;background:hsl(var(--h) 12% 18% / .8)}
+.step .sn{width:28px;height:28px;border-radius:14px;display:grid;place-items:center;font-size:13px;font-weight:800;background:hsl(var(--h) 10% 30%);flex:none}
+.step.done .sn{background:var(--pri);color:var(--onpri)}
+.step .sl{font-size:15px;font-weight:700}
+.step .ss{font-size:12.5px;color:var(--on2);margin-top:1px}
+.step .sx{margin-left:auto;display:flex;gap:8px;align-items:center}
+.step .state{font-size:13px;font-weight:650;color:var(--on2);padding:0 6px}
+.step.done .state{color:var(--pri)}
+.step .btn{height:36px;font-size:13.5px}
+.step.active{box-shadow:inset 0 0 0 1.5px hsl(var(--h) 60% 70% / .6)}
+.spin{width:18px;height:18px;border-radius:50%;border:2.5px solid hsl(var(--h) 60% 75%);border-right-color:transparent;animation:sp 0.9s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.swrow{display:flex;align-items:center;gap:12px;height:50px;padding:0 8px 0 14px;border-radius:16px;font-size:14px;font-weight:600;margin:10px 0 4px}
+.sw{margin-left:auto;width:52px;height:30px;border-radius:15px;background:hsl(var(--h) 10% 32%);position:relative;transition:background-color .2s}
+.sw::after{content:"";position:absolute;left:4px;top:4px;width:22px;height:22px;border-radius:11px;background:#cfd2d8;transition:left .25s cubic-bezier(.3,1.4,.5,1)}
+.sw.on{background:var(--pri)}
+.sw.on::after{left:26px;background:var(--onpri)}
+.swrow.focused{box-shadow:0 0 0 3px #fff}
+.abtns{display:flex;gap:10px;margin-top:12px}
+
+/* mock system UI (generic Android TV settings, not our UI) */
+.sys{position:absolute;right:0;top:0;bottom:0;width:400px;background:#2d3033;z-index:45;padding:40px 0 0;font-family:Roboto,"Noto Sans SC",sans-serif;box-shadow:-20px 0 50px rgba(0,0,0,.5)}
+.sys .sh{font-size:22px;color:#e8eaed;padding:0 32px 18px}
+.sys .si{padding:10px 32px;min-height:56px;color:#e8eaed;font-size:15px;display:flex;flex-direction:column;justify-content:center}
+.sys .si small{font-size:12.5px;color:#9aa0a6}
+.sys .si.dim{opacity:.45}
+.sys .si.focused{background:#e8eaed;color:#202124}
+.sys .si.focused small{color:#5f6368}
+.sys .si .row2{display:flex;align-items:center}
+.sys .si .row2 .ssw{margin-left:auto}
+.ssw{width:36px;height:20px;border-radius:10px;background:#5f6368;position:relative}
+.ssw::after{content:"";position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:8px;background:#bdc1c6;transition:left .2s}
+.ssw.on{background:#8ab4f8}
+.ssw.on::after{left:18px;background:#1a73e8}
+.sysdlg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:560px;background:#303134;border-radius:12px;z-index:55;padding:26px 28px 14px;color:#e8eaed;font-family:Roboto,"Noto Sans SC",sans-serif;box-shadow:0 24px 70px rgba(0,0,0,.7)}
+.sysdlg h4{font-size:19px;font-weight:500;margin:0 0 12px;text-wrap:pretty}
+.sysdlg p{font-size:14px;line-height:1.6;color:#bdc1c6;margin:0 0 10px;white-space:pre-line}
+.sysdlg .fpx{font-family:"Roboto Mono",Consolas,monospace;font-size:13px;color:#e8eaed}
+.sysdlg .chk{display:flex;align-items:center;gap:10px;font-size:14px;color:#e8eaed;margin:8px 0 6px;padding:6px 8px;border-radius:6px}
+.sysdlg .chk span{width:18px;height:18px;border:2px solid #9aa0a6;border-radius:3px}
+.sysdlg .chk.on span{background:#8ab4f8;border-color:#8ab4f8}
+.sysdlg .bt{display:flex;justify-content:flex-end;gap:6px;margin-top:8px}
+.sysdlg .sb{padding:9px 16px;border-radius:6px;font-size:14px;font-weight:500;color:#8ab4f8}
+.sysdlg .focused{background:#e8eaed;color:#202124}
+.systoast{position:absolute;left:50%;bottom:44px;transform:translateX(-50%);background:#3c4043;color:#e8eaed;font-size:14px;padding:10px 18px;border-radius:20px;z-index:70;font-family:Roboto,"Noto Sans SC",sans-serif;opacity:0;transition:opacity .2s}
+.systoast.on{opacity:1}
+.ambient{position:absolute;inset:0;z-index:50;background-size:cover;background-position:center}
+.ambient::after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,rgba(0,0,0,.55),transparent 45%)}
+.ambient .ac{position:absolute;left:56px;bottom:52px;z-index:1}
+.ambient .ac b{display:block;font-size:84px;font-weight:300;line-height:1;font-variant-numeric:tabular-nums}
+.ambient .ac span{font-size:18px;color:rgba(255,255,255,.85)}
+.qr{width:150px;height:150px;border-radius:14px;background:#fff;padding:10px}
+.card.moving{transform:scale(1.08) translateY(-6px);box-shadow:0 0 0 3px var(--pri),0 16px 30px -10px rgba(0,0,0,.7);z-index:6}
+.card.moving::before,.card.moving::after{position:absolute;top:50%;translate:0 -50%;font-size:24px;font-weight:800;color:var(--pri);z-index:7}
+.card.moving::before{content:"‹";left:-17px}
+.card.moving::after{content:"›";right:-17px}
+.logo{position:absolute;inset:0;display:grid;place-items:center;font-size:21px;font-weight:900;color:#fff;letter-spacing:.02em;text-shadow:0 2px 6px rgba(0,0,0,.35);z-index:1;text-align:center;padding:0 8px;line-height:1.15}
+.applaunch{position:absolute;inset:0;z-index:80;background:#000;display:grid;place-items:center}
+.applaunch .ab{position:relative;width:320px;height:180px;border-radius:18px;overflow:hidden;animation:pop .5s cubic-bezier(.2,0,0,1)}
+.applaunch .ab{--bs:2.4}
+@keyframes pop{from{transform:scale(.6);opacity:0}}
+.fold{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:41;border-radius:28px;background:var(--panel);backdrop-filter:blur(28px);-webkit-backdrop-filter:blur(28px);padding:20px 24px 40px;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+.fold h3{font-size:18px;font-weight:780;margin:0 0 14px}
+.fold .fg{display:flex;gap:14px}
+.fold .gitem{position:relative;width:132px;height:74px;--fs:1.15}
+.cmd{font-family:"Roboto Mono",Consolas,monospace;font-size:12px;line-height:1.5;background:rgba(0,0,0,.35);border-radius:12px;padding:10px 12px;margin:0 0 12px;word-break:break-all}
+.qt i{width:22px;height:22px;display:grid;place-items:center;flex:none}
+.wstub{position:absolute;inset:0;border-radius:inherit;overflow:hidden;padding:14px 16px;color:#fff}
+.wstub b{display:block;font-size:15px;font-weight:800}
+.wstub small{display:block;font-size:12px;opacity:.85;margin-top:4px}
+.wstub .bar{position:absolute;left:16px;right:16px;bottom:16px;height:6px;border-radius:3px;background:rgba(255,255,255,.3)}
+.wstub .bar u{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background:#fff}
+.tv .invalid{animation:shake .28s}
+@keyframes shake{25%{translate:-4px 0}75%{translate:4px 0}}
+@media (prefers-reduced-motion:reduce){.tv *{transition-duration:.01s!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="mast">
+  <div class="eyebrow"><span><b>myLauncher</b></span><span>设计稿 v4 · 提案</span><span>2026-12-05</span><span>基于 v3.4 + 补充 A + ADR-001–007</span></div>
+  <h1>更像 Google TV，<br>应用推送的频道能上屏，<br>小组件不用电脑</h1>
+  <p class="thesis">v3.4 做出来的桌面，在真机上首页几乎是空的：顶部一大块空背景，中间一排彩色圆形图标，底部一个宽大的「管理频道」按钮。<strong>一半是数据问题</strong>——桌面从来没在运行时申请 <code class="i">READ_TV_LISTINGS</code>，应用推送的频道和继续观看一条都读不到，读到的第三方频道又默认全部「待处理」；<strong>一半是布局问题</strong>——圆形图标、两块大胶囊、带颜色的焦点光环都不是电视上熟悉的样子。小组件卡在绑定授权：电视没有授权界面，现在的流程只能用电脑跑 adb。v4 只动这三处：首页换成 Google TV 的骨架并且永不留空；频道按 Android TV 平台规则默认上屏；第三方小组件改为桌面在电视上自己完成一次「本机授权」。</p>
+  <div class="chips"><span class="chip key">首页 · Google TV 骨架，永不留空</span><span class="chip key">频道 · 申请读取权限 + 默认频道上屏</span><span class="chip key">小组件 · 本机授权，免电脑</span><span class="chip">冻结文件未改动</span><span class="chip">影响的检查见 §07</span></div>
+</header>
+
+<section class="proto" aria-label="交互原型">
+  <div>
+    <div class="stage" id="stage" tabindex="0" aria-label="电视画面原型，960×540dp">
+      <div class="tv" id="tv" data-mode="hero"></div>
+    </div>
+    <p class="cap-under">原型可用键盘或鼠标操作：方向键移动焦点，Enter 为 OK，Esc 或 Backspace 为返回，M 为菜单键，H 为 HOME 键。画面内只有产品文字；场景切换、状态读数和说明都在画面外。系统设置页与系统对话框是 Android TV 系统界面的示意，不属于本桌面。</p>
+  </div>
+  <aside class="panel" aria-label="场景">
+    <h2>场景</h2>
+    <div class="ctl"><div class="ctl-label">读取频道与节目（READ_TV_LISTINGS）</div>
+      <div class="seg" data-ctl="perm"><button data-v="1" class="on">已允许</button><button data-v="0">未允许（当前构建）</button></div></div>
+    <div class="ctl"><div class="ctl-label">应用推送的内容</div>
+      <div class="seg" data-ctl="push"><button data-v="1" class="on">有</button><button data-v="0">没有</button></div></div>
+    <div class="ctl"><div class="ctl-label">小组件绑定授权</div>
+      <div class="seg" data-ctl="auth"><button data-v="loop" class="on">本机 5555</button><button data-v="wifi">只有无线调试</button><button data-v="sys">系统界面</button><button data-v="done">已授权</button></div></div>
+    <div class="ctl"><div class="ctl-label">跳到</div>
+      <div class="seg" data-ctl="go"><button data-v="home">主页</button><button data-v="apps">应用</button><button data-v="widgets">小组件</button><button data-v="channels">管理频道</button><button data-v="auth">本机授权</button></div></div>
+    <div class="ctl"><div class="ctl-label">状态读数（与 CONTRACT §3 同名字段）</div>
+      <div class="readout" id="readout">—</div></div>
+  </aside>
+</section>
+
+<div class="docgrid">
+<nav class="toc" aria-label="目录">
+  <b>目录</b>
+  <a href="#s1">01 一页看懂</a>
+  <a href="#s2">02 根因</a>
+  <a href="#s3">03 首页 · 对照系统桌面</a>
+  <a href="#s4">04 频道</a>
+  <a href="#s5">05 小组件 · 本机授权</a>
+  <a href="#s6">06 文案增量</a>
+  <a href="#s7">07 对计划与验收的影响</a>
+  <a href="#s8">08 实施顺序与真机项</a>
+  <a href="#s9">09 依据</a>
+</nav>
+<main>
+<section class="doc" id="s1">
+<span class="num">01</span>
+<h2>一页看懂</h2>
+<div class="tbl"><table>
+<thead><tr><th>问题</th><th>根因</th><th>v4 做法</th></tr></thead>
+<tbody>
+<tr><td>首页空、不像 Google TV</td><td>读不到继续观看和频道，Hero 按 PLAN 3.1 被隐藏，顶部背景区留空；应用行是彩色圆形图标；顶栏两块大胶囊；焦点光环带颜色；「管理频道」是一整块宽按钮</td><td>按 Android TV 16 系统桌面的实测尺寸校准（§03）。Hero 永不隐藏，内容不够时显示「此刻」卡（壁纸 + 时钟天气 + 最近应用）。应用行改为 16:9 横幅，放在 Hero 正下方。顶栏「搜索」在前，Tab 与图标都不加底板。焦点只放大，不画外框，说明写在卡片下方；浏览时背景换成焦点内容的模糊色。「管理频道」改为行末小胶囊</td></tr>
+<tr><td>应用推送的频道不出现</td><td>① 运行时从未申请 <code>READ_TV_LISTINGS</code>；验收用 <code>adb install -g</code> 预先授予，所以没测出来。② 非系列应用的频道默认「待处理」，<code>browsable=1</code> 也不认。③ 真实系列应用没有直连 Provider，没有 leanback 特性的电视上 myBV 也不发布</td><td>首次启动引导与管理频道页申请权限；上屏规则改为 Android TV 平台语义：系统已批准的、每个应用的第一个请求、每个应用的默认频道都直接显示，之后的请求才进待处理；系列直连改为「TvProvider 里没有该应用的行时就读直连」</td></tr>
+<tr><td>小组件要用电脑</td><td>电视没有 <code>ACTION_APPWIDGET_BIND</code> 界面（M0 ⑥：五台都没有）；现有授权页只有「用电脑授权」和 Shizuku，而 Shizuku 在电视上本身也要电脑启动</td><td>新增「本机授权」：桌面作为 ADB 客户端连本机 <code>127.0.0.1:5555</code>，用户在系统弹出的「允许 USB 调试吗？」里按一次「允许」，桌面执行 <code>appwidget grantbind</code>，随后恢复调试开关、销毁密钥。电脑授权收进「其他方式」</td></tr>
+</tbody></table></div>
+<div class="figs">
+  <figure><img src="docs/v4/now-home-empty.jpg" alt="当前构建的主页：顶部大片空白，一排圆形图标，底部管理频道按钮" loading="lazy"><figcaption>现在（M4 构建，api34g，没有继续观看与频道数据时）。真机上因为没有申请读取权限，看到的就是这一屏。</figcaption></figure>
+  <figure><img src="docs/v4/now-home-browse.jpg" alt="当前构建的浏览态：信息头、继续观看、圆形应用图标" loading="lazy"><figcaption>现在（同一构建，验收夹具预置了继续观看）。只有在验收环境里才能看到内容。</figcaption></figure>
+  <figure><img src="docs/v4/now-widget-auth.jpg" alt="当前构建的小组件授权页：要求在电脑上运行 adb 命令" loading="lazy"><figcaption>现在的小组件授权：只能用电脑执行 adb 命令。</figcaption></figure>
+</div>
+<p>页首原型是 v4 的样子，默认场景为「已允许读取 + 有推送」。把右侧「读取频道与节目」切到「未允许」，可以看到当前真机的数据状态在 v4 布局下的样子：首页依然完整，Hero 换成「此刻」卡。</p>
+</section>
+
+<section class="doc" id="s2">
+<span class="num">02</span>
+<h2>根因</h2>
+<h3>2.1 频道与继续观看一条都读不到</h3>
+<ul>
+<li>清单声明了权限：<code>app/src/main/AndroidManifest.xml:12</code> 的 <code>android.permission.READ_TV_LISTINGS</code>。</li>
+<li>但没有任何代码在运行时申请它。全仓库唯一的运行时申请在 <code>MainActivity.kt:34</code>，申请的是 Android 17 的 <code>ACCESS_LOCAL_NETWORK</code>（ADR-005）。</li>
+<li><code>READ_TV_LISTINGS</code> 是危险权限。没有它时，TvProvider 对第三方查询只返回调用方自己写入的行（v3 §11 表 A；M0 ④ 测的是「授予之后」能读到什么）。</li>
+<li>验收工具安装桌面时用 <code>adb install -g</code>（<code>acceptance/mla/device.py:247</code>、<code>acceptance/run.py:224</code>），所有运行时权限在启动前就已授予。D106、D301–D312 在模拟器上都通过了，真机上却拿不到权限。这和 11-06 发现的「海报永远不加载」是同一类漏洞：验收环境替实现补上了真实设备上缺的那一步。</li>
+</ul>
+<div class="callout bad"><b class="t">结果链</b>读不到继续观看和频道 → Hero 没有来源 → 按 PLAN 3.1「两者都没有时隐藏 Hero」→ 首页从应用行开始，可是背景区仍按 Hero 的位置留着 → 截图里顶部那一大块空。</div>
+
+<h3>2.2 读到了也不上屏</h3>
+<ul>
+<li><code>ChannelRepository.approvalState()</code>（<code>data/channels/.../ChannelRepository.kt:126–156</code>）：非系列应用的频道第一次出现就写成 <code>pending</code>。</li>
+<li><code>onBrowsableRequested()</code>（同文件 <code>:399</code>）：应用通过 <code>requestChannelBrowsable()</code> 发来的显示请求，也记成 <code>pending</code>。</li>
+<li>TvProvider 的 <code>browsable</code> 列被读了出来，但没有参与判断。系统确认界面批准过的频道（这一列为 1），在本桌面上照样待处理。</li>
+<li>这些都是照 PLAN 3.4「其他应用的 requestChannelBrowsable 进入待审，不弹窗打扰」实现的。也就是说，规则本身让第三方频道默认全部隐藏，用户不进管理频道就永远看不到。</li>
+<li>平台的约定恰好相反。<code>TvContract.requestChannelBrowsable()</code> 的官方文档原文：<em>"The first request from a package is guaranteed to be approved."</em> 原生 Android TV 桌面会自动显示每个应用的默认频道。</li>
+</ul>
+
+<h3>2.3 系列应用</h3>
+<ul>
+<li>M0 ⑧：真实的 myBV 1.0.0.r1119、myDV 2.1.1、mytv-android 3.0.0.2806 都没有导出 <code>LAUNCHER_BRIDGE</code> Provider，直连从未在真机上生效。</li>
+<li>myBV 只在「API 26+、有 leanback 特性、有 TvProvider」时发布频道（v3 §11 系列应用表）。没有 leanback 特性的国产电视上它不发布。</li>
+<li>而直连只在「API 23–25 或没有 TvProvider」时读取行数据。在这类电视上，TvProvider 与直连两条路都断。</li>
+</ul>
+
+<h3>2.4 Google TV 设备</h3>
+<p>不变的事实：Google TV 上新的「继续观看」走 Engage SDK，第三方桌面读不到；不少应用在 Google TV 上不再发布预览频道。v4 不承诺这部分内容，只保证首页在没有数据时依然完整。</p>
+
+<h3>2.5 小组件</h3>
+<ul>
+<li>M0 ⑥：五台模拟器都没有 <code>ACTION_APPWIDGET_BIND</code> 的处理者；执行 <code>appwidget grantbind</code> 之后，第三方宿主可以直接绑定。</li>
+<li>现有授权页只有「用电脑授权」（<code>feature/widgets</code> 的 <code>widget_auth_adb</code>）和「通过 Shizuku 授权」两条路。</li>
+<li>Shizuku 的无线调试启动，需要在系统通知里回复配对码，电视上没有可输入的通知。所以多数电视只能用电脑启动 Shizuku（或者 root），实际上两条路都离不开电脑。</li>
+<li>2026-11-06 的实测（api34g）：一个最小的 ADB 客户端用设备从没见过的 RSA 密钥，连到设备上的 <code>127.0.0.1:5555</code>，系统弹出「允许 USB 调试吗？」，用遥控器选「允许」后得到 shell（uid 2000），足够执行 <code>grantbind</code>。</li>
+<li>那次的客户端运行在电脑上，经端口转发接入。所以它验证了协议、系统确认框和 shell 身份，<strong>还没有验证从应用进程直接连本机 5555</strong>。App Manager 的 ADB 模式用的就是这个做法，SELinux 的 netdomain 规则也允许应用连本机端口。这一点列为 §08 的 P3 第一项实测。</li>
+</ul>
+</section>
+
+<section class="doc" id="s3">
+<span class="num">03</span>
+<h2>首页：照 Android TV 16 系统桌面校准</h2>
+<p>沿用 v3 的骨架（Tab 顶栏、精选 Hero、内容行）和材质（动态取色、Haze 三档玻璃、M3E 弹簧）。尺寸与焦点行为按 Android TV 16 模拟器上的系统桌面实测校准。测量环境：2026-12-05，矩阵 AVD ATV16_Test（API 36，1920×1080，density 320，即 960×540dp），桌面为 <code>com.google.android.tvlauncher</code>。这一版系统桌面已经换成 Google TV 的样式：Search / Home / Live / Shop / Apps 标签、精选 Hero、Favorite Apps、分类胶囊、内容行。</p>
+
+<h3>3.1 实测</h3>
+<div class="figs">
+  <figure><img src="docs/v4/atv16-hero.jpg" alt="Android TV 16 系统桌面，焦点在 Hero：标题、副标题、简介、一个白色按钮，页码点在右侧" loading="lazy"><figcaption>焦点在 Hero：只有一个按钮，焦点为白底；页码点在右侧，与按钮同一行。</figcaption></figure>
+  <figure><img src="docs/v4/atv16-favorite-apps.jpg" alt="焦点在 Favorite Apps 的添加磁贴上，Hero 按钮已收起" loading="lazy"><figcaption>焦点离开 Hero：按钮收起，标题与简介保留；磁贴放大并在下方显示名称。</figcaption></figure>
+  <figure><img src="docs/v4/atv16-card-focus.jpg" alt="焦点在内容卡上：卡片放大，下方显示标题、时间与来源，背景变为该内容的模糊色" loading="lazy"><figcaption>焦点在内容卡：从左边缘放大 1.2 倍，没有外框；标题、时间、来源写在卡下；后面的卡右移，下一行被推下；背景变成该内容的模糊色。</figcaption></figure>
+  <figure><img src="docs/v4/atv16-apps.jpg" alt="Apps 标签：6 列 16:9 应用横幅，焦点横幅放大并显示应用名" loading="lazy"><figcaption>Apps 标签：6 列横幅，焦点放大约 1.29 倍并显示应用名。系列应用（my Music、my TV Live、my DV、my Hotpot）的横幅就是这种样式。</figcaption></figure>
+</div>
+<div class="tbl"><table>
+<thead><tr><th>项</th><th>实测（dp）</th><th>v4 取值</th></tr></thead>
+<tbody>
+<tr><td>左边距</td><td>54</td><td>54</td></tr>
+<tr><td>顶栏</td><td>y 26–58。第一项是麦克风图标加「Search」，然后是各个 Tab，16sp。选中项为半透明白底，焦点项为白底深色字，不放大。右侧是通知、设置、账号三个图标和时钟（18sp），没有底板</td><td>相同。第一项「搜索」，右侧为「环境模式」「快速设置」图标、天气、时钟；没有账号和通知</td></tr>
+<tr><td>Hero</td><td>来源标志在 y 88；标题约 30sp；副标题 15–16sp 白色；简介 14sp 两行灰色；一个按钮，高 32，焦点白底；页码点在 x 840–900，与按钮同一行</td><td>标题 30sp。保留「播放 / 片单 / 详情」三个按钮（PLAN M1），高 32，焦点白底。页码点位置相同</td></tr>
+<tr><td>焦点离开 Hero</td><td>按钮收起，标题与简介保留</td><td>相同</td></tr>
+<tr><td>应用磁贴</td><td>Favorite Apps 96×54；Apps 标签 132×74、6 列、间距 12。焦点放大约 1.29 倍，从左边缘放大，下方显示应用名，没有外框</td><td>主页 112×63；应用页 132×74、6 列。焦点放大 1.28 倍，显示应用名</td></tr>
+<tr><td>内容卡</td><td>16:9 卡 204×115，间距 12；行标题 13sp</td><td>相同；2:3 海报高 144，1:1 卡 115</td></tr>
+<tr><td>内容卡焦点</td><td>放大 1.2 倍，以左边缘为原点，没有外框，有投影。卡下依次是标题（16sp）、时间或集数（12sp）、来源（图标 + 应用名）。后面的卡右移，下一行被推下约 52</td><td>相同</td></tr>
+<tr><td>浏览态</td><td>顶栏随页面滚走；焦点行卡片顶部 y ≈ 156；上一行仍露出一截；背景变成焦点内容的模糊色；没有顶部信息头</td><td>相同。背景用焦点内容图片的模糊版，焦点停留 260ms 后切换</td></tr>
+<tr><td>直播</td><td>红色 LIVE 角标在右下，底部红色进度</td><td>「直播」角标移到右下</td></tr>
+<tr><td>分类胶囊</td><td>内容行上方一排筛选胶囊（Play Next / Free Live TV / …）</td><td>不做：它依赖推荐服务给出的分类。列为待确认</td></tr>
+</tbody></table></div>
+
+<h3>3.2 与 v3.4 实现的差别</h3>
+<div class="tbl"><table>
+<thead><tr><th>元素</th><th>现在（v3.4 实现）</th><th>v4</th><th></th></tr></thead>
+<tbody>
+<tr><td>首屏</td><td>没有数据时 Hero 隐藏，顶部留出一块空背景</td><td>Hero 永不隐藏；来源链最后一级是「此刻」卡（3.4）</td><td><span class="pill chg">改</span></td></tr>
+<tr><td>应用行</td><td>70dp 彩色圆形图标，焦点时变 Cookie 形；位于片单之后</td><td>16:9 横幅 112×63，直接用应用的 <code>android:banner</code>（TV 应用清单要求的 320×180 图）；没有横幅的应用自动合成（图标种子色底 + 图标 + 名称）。位置在 Hero 正下方，首屏可见</td><td><span class="pill chg">改</span></td></tr>
+<tr><td>顶栏</td><td>Tab 与工具各一块大胶囊</td><td>「搜索」排在 Tab 前面，Tab 不加底板；右侧图标不加底板</td><td><span class="pill chg">改</span></td></tr>
+<tr><td>焦点</td><td>局部取色光环（P90）+ 32dp 光晕</td><td>放大（内容 1.2 倍、应用 1.28 倍），以左边缘为原点，加投影，卡下写说明，不画外框。桌面设置里的「高对比焦点框」仍可开启：4dp 白框加 2dp 黑描边（D215），长辈模式强制开启</td><td><span class="pill chg">改</span></td></tr>
+<tr><td>浏览信息头</td><td>顶部信息头 + 焦点内容背景图</td><td>去掉信息头，说明写在卡下；背景为焦点内容的模糊色</td><td><span class="pill chg">改</span></td></tr>
+<tr><td>管理频道</td><td>主页底部 440×110 的宽按钮</td><td>所有行之后一个 32dp 高的小胶囊</td><td><span class="pill chg">改</span></td></tr>
+<tr><td>取色、玻璃、Wavy 进度</td><td>—</td><td>不变</td><td><span class="pill same">不变</span></td></tr>
+</tbody></table></div>
+
+<h3>3.3 尺寸（960×540dp 画布）</h3>
+<div class="tbl"><table>
+<thead><tr><th>区域</th><th>位置与尺寸（dp）</th><th>规则</th></tr></thead>
+<tbody>
+<tr><td>顶栏</td><td>x 54，y 26，高 32；Tab 16sp</td><td>Hero 态可见；浏览态随内容上移出屏</td></tr>
+<tr><td>Hero</td><td>x 54、y 84、宽 470；标题 30sp，最多两行；副标题 15sp；简介 14sp 两行；按钮高 32；页码点 x 840</td><td>焦点不在 Hero 和顶栏时，按钮淡出</td></tr>
+<tr><td>你的应用</td><td>行标题 y 322；磁贴 112×63，间距 12；最多 10 个（含文件夹）</td><td>Hero 态下完整可见，下一行露出一截</td></tr>
+<tr><td>浏览态</td><td>焦点行卡片顶部 y 156；行标题在卡片上方 32</td><td>保留上一行，更上面的行淡出</td></tr>
+<tr><td>继续观看、片单</td><td>204×115</td><td>底部进度；卡下「S1 E5 · 剩 9 分钟」与来源</td></tr>
+<tr><td>频道行</td><td>16:9 卡 204×115；2:3 海报高 144；1:1 卡 115</td><td>行头：来源应用图标 18dp + 频道名 + 应用名（次要色）</td></tr>
+<tr><td>小组件速览</td><td>最多 4 个，原尺寸</td><td>不变</td></tr>
+<tr><td>管理频道</td><td>高 32 的胶囊</td><td>测试标签仍为 <code>manage_channels</code></td></tr>
+</tbody></table></div>
+<p>行顺序：Hero → 你的应用 → 继续观看 → 片单 → 已显示的频道 → 小组件速览 → 管理频道。空行不出现，任何情况下首页都从 Hero 开始。</p>
+
+<h3>3.4 Hero 来源链（替换 PLAN 3.1）</h3>
+<ol>
+<li>每个已显示的频道取权重最高的 1 个节目，按频道在主页的顺序排列。</li>
+<li>不足 5 个时，用继续观看的前几项补足。</li>
+<li>两者都没有时，显示 1 张「此刻」卡：
+  <ul>
+  <li>背景是当前壁纸，来源沿用 §13：必应每日一图（署名常显）、内置壁纸或手机上传的照片。</li>
+  <li>文字是时钟（64sp 细体），以及日期 · 农历 · 天气。</li>
+  <li>两个按钮：「打开「<i>最近打开的应用</i>」」启动该应用；「环境模式」立即进入环境模式。</li>
+  <li>没有打开过任何应用时，只有「环境模式」一个按钮。</li>
+  </ul></li>
+</ol>
+<div class="callout ok"><b class="t">为什么不再隐藏 Hero</b>系统桌面的首屏永远有精选，空出来的顶部正是用户说的「差距大」。「此刻」卡的两个按钮都有真实动作，不引入推荐服务，也不需要网络：离线时用缓存的壁纸。</div>
+
+<h3>3.5 模式</h3>
+<div class="tbl"><table>
+<thead><tr><th>焦点位置</th><th>模式</th><th>顶栏</th><th>Hero</th><th>背景</th></tr></thead>
+<tbody>
+<tr><td>顶栏、Hero</td><td>hero</td><td>显示</td><td>显示，按钮可见</td><td>当前精选的背景图（右上 700×400，左侧与底部压暗）；「此刻」卡为壁纸</td></tr>
+<tr><td>你的应用</td><td>hero</td><td>显示</td><td>显示，按钮收起</td><td>同上</td></tr>
+<tr><td>第二行及以下</td><td>browse</td><td>随内容上移</td><td>移出</td><td>焦点内容的模糊图，停留 260ms 后切换；焦点在小组件或管理频道上时保持上一张</td></tr>
+</tbody></table></div>
+<p>BACK 链不变：行 → Hero 主按钮 → 顶栏当前 Tab。HOME 键在任何状态回到 Hero 主按钮。在 Hero 最左或最右的按钮上再按一次，切换到上一个或下一个精选，不循环。焦点停在 Hero 时，每 9 秒自动换下一张。</p>
+<div class="callout warn"><b class="t">待确认（照实测校准带来的偏离）</b>
+① 浏览态基线：PLAN 写的是焦点行顶部 y 236，实测系统桌面约为 156。v4 取 156，D106 和 D107 的判据随之改变。<br>
+② 焦点不画外框：默认只放大加投影，D203 的「焦点环对比度」需要改成判定放大比例与投影；高对比焦点框作为设置项保留（D215 不变）。<br>
+③ 顶栏取消 ADR-004 的工具胶囊，图标直接放在背景上。<br>
+④ 分类胶囊行不做。如果要做，可以按来源应用分组：「全部 / myBV / 星火视频 …」，用来筛选它下面那一行。</div>
+</section>
+<section class="doc" id="s4">
+<span class="num">04</span>
+<h2>频道：应用推送的内容上屏</h2>
+<h3>4.1 读取权限</h3>
+<ul>
+<li><strong>首次启动引导</strong>新增一步「显示应用推送的频道」，主按钮「允许」直接调起系统权限对话框。只在 API 26+ 且存在 <code>android.media.tv</code> authority 时出现这一步，可以跳过。</li>
+<li><strong>拒绝或跳过之后</strong>，首页照常（Hero 用「此刻」卡）。管理频道页顶部显示一行「频道与节目：未授予」和「允许」按钮：
+  <ul>
+  <li>系统还能弹窗时，再弹一次；</li>
+  <li>系统已不再弹窗（拒绝过且 <code>shouldShowRequestPermissionRationale</code> 为 false）时，打开本应用的应用信息页（<code>ACTION_APPLICATION_DETAILS_SETTINGS</code>）；</li>
+  <li>做过「本机授权」的设备，可在同一次授权里一并 <code>pm grant</code>（§05.5）。</li>
+  </ul></li>
+<li><strong>授予后</strong>立即刷新频道仓库，并注册 <code>ContentObserver</code>，不需要重启。</li>
+<li><strong>验收前置</strong>：桌面不再用 <code>install -g</code> 安装；授予动作由检查在系统对话框里点「允许」完成（§07）。</li>
+</ul>
+
+<h3>4.2 上屏规则（替换 PLAN 3.4）</h3>
+<div class="tbl"><table>
+<thead><tr><th>频道情况</th><th>v3.4</th><th>v4</th><th>依据</th></tr></thead>
+<tbody>
+<tr><td>系列应用（证书匹配）的全部频道</td><td>自动显示，回传 <code>approve</code></td><td>不变</td><td>v3 §11</td></tr>
+<tr><td>TvProvider 里 <code>browsable = 1</code></td><td>待处理</td><td><strong>显示</strong></td><td>系统桌面或系统确认界面已经批准过</td></tr>
+<tr><td>收到某应用的第一个 <code>CHANNEL_BROWSABLE_REQUESTED</code></td><td>待处理</td><td><strong>显示</strong></td><td>TvContract：同一应用的第一次请求一定会被批准</td></tr>
+<tr><td>应用发布了频道、但桌面没收到过它的请求（在本桌面安装之前发布，或请求被系统桌面接走）</td><td>待处理</td><td>该应用 <code>_id</code> 最小的预览频道视为默认频道，<strong>显示</strong>；其余待处理</td><td>与原生 Android TV 一样，每个应用默认有一行</td></tr>
+<tr><td>同一应用之后的请求</td><td>待处理</td><td>待处理，在管理频道里带「待处理」标记，不弹窗</td><td>保留 v3「不打扰」的部分</td></tr>
+<tr><td>应用用 <code>ACTION_REQUEST_CHANNEL_BROWSABLE</code> 明确请求</td><td>确认页</td><td>不变</td><td>D303</td></tr>
+<tr><td>用户在管理频道里关掉</td><td>不显示</td><td>不变，永远优先于以上自动规则</td><td>—</td></tr>
+</tbody></table></div>
+<p>自动规则只写一次：频道第一次被看到时算出初始状态并存入审批表，之后只有用户操作能改它。系统把 <code>browsable</code> 改回 0、应用重新发布，都不会把用户打开的频道关掉，也不会把用户关掉的频道打开。</p>
+<pre><span class="c">// data:channels —— 初始状态只在频道第一次出现时计算</span>
+<span class="k">fun</span> initialState(ch: ChannelEntry, firstRequestSeen: Boolean, isDefault: Boolean): String = when {
+    ch.series                -&gt; <span class="s">"approved"</span>   <span class="c">// 证书匹配的系列应用</span>
+    ch.browsable             -&gt; <span class="s">"approved"</span>   <span class="c">// 系统已批准</span>
+    firstRequestSeen         -&gt; <span class="s">"approved"</span>   <span class="c">// 该应用的第一个 CHANNEL_BROWSABLE_REQUESTED</span>
+    isDefault                -&gt; <span class="s">"approved"</span>   <span class="c">// 该应用 _id 最小的 TYPE_PREVIEW 频道</span>
+    <span class="k">else</span>                     -&gt; <span class="s">"pending"</span>
+}
+<span class="c">// onBrowsableRequested(pkg, channelId)：该包第一次请求 → approved；之后的请求 → pending（已有状态的频道不改）</span></pre>
+
+<h3>4.3 系列应用</h3>
+<ul>
+<li>直连行数据的启用条件，从「API 23–25 或没有 TvProvider」改为<strong>「TvProvider 里没有该系列应用的任何行」</strong>，按包判断。这样覆盖没有 leanback 特性、myBV 不发布频道的电视。</li>
+<li>同一节目两路都有时仍以 TvProvider 为准，去重规则不变。</li>
+<li>系列应用侧需要的改动（用户自己的仓库，实现方不碰）：
+  <ul>
+  <li>导出 <code>LAUNCHER_BRIDGE</code> Provider（M0 ⑧ 发现现有 APK 都没有）；</li>
+  <li>不向 TvProvider 发布时，由 <code>rows()</code> 返回同一份数据。</li>
+  </ul></li>
+</ul>
+
+<h3>4.4 管理频道页</h3>
+<ul>
+<li>顶部是权限状态行：「频道与节目：已授予 / 未授予」，未授予时带「允许」按钮。</li>
+<li>下面按应用分组：应用图标 + 名称，组内每个频道一行。每行是频道名、可能的「待处理」标记，以及「显示 / 不显示」切换。</li>
+<li>右侧预览焦点频道的前三个节目，帮助用户判断要不要显示。</li>
+<li>切换立即生效，主页对应的行随之出现或消失。</li>
+</ul>
+<p>主页上的频道行不设上限（v3 默认最多 3 行），按「系列应用 → 其他应用」、组内按批准时间排序。</p>
+</section>
+
+<section class="doc" id="s5">
+<span class="num">05</span>
+<h2>小组件：不用电脑的「本机授权」</h2>
+<h3>5.1 授权路径顺序</h3>
+<div class="tbl"><table>
+<thead><tr><th>顺序</th><th>路径</th><th>前提</th><th>用户操作</th><th></th></tr></thead>
+<tbody>
+<tr><td>1</td><td>直接绑定成功</td><td>已有授权，或 oem 变体持有 <code>BIND_APPWIDGET</code></td><td>无</td><td><span class="pill same">不变</span></td></tr>
+<tr><td>2</td><td>系统确认界面</td><td><code>ACTION_APPWIDGET_BIND</code> 有处理者（少数厂商系统）</td><td>确认一次</td><td><span class="pill same">不变</span></td></tr>
+<tr><td>3</td><td><strong>本机授权 · 网络调试</strong></td><td>打开「USB 调试」后，adbd 监听 <code>127.0.0.1:5555</code></td><td>在设置里打开 USB 调试，在系统对话框里按「允许」</td><td><span class="pill new">新，默认</span></td></tr>
+<tr><td>4</td><td>本机授权 · 无线调试配对</td><td>Android 11+，5555 不通，设备连着 Wi-Fi</td><td>在设置里打开无线调试并显示配对码，用手机网页输入配对码</td><td><span class="pill new">第二阶段</span></td></tr>
+<tr><td>5</td><td>Shizuku</td><td>Shizuku 已在运行</td><td>允许一次</td><td><span class="pill same">不变</span></td></tr>
+<tr><td>6</td><td>用电脑授权</td><td>—</td><td>电脑执行一条 adb 命令</td><td><span class="pill chg">收进「其他方式」</span></td></tr>
+</tbody></table></div>
+
+<h3>5.2 流程</h3>
+<div class="flow">
+  <div class="st"><b>① 开发者选项</b>读 <code>Settings.Global.DEVELOPMENT_SETTINGS_ENABLED</code>。为 0 时「去设置」打开「关于」页（<code>ACTION_DEVICE_INFO_SETTINGS</code>）</div><div class="ar">→</div>
+  <div class="st"><b>② USB 调试</b>读 <code>Settings.Global.ADB_ENABLED</code>。为 0 时「去设置」打开开发者选项（<code>ACTION_APPLICATION_DEVELOPMENT_SETTINGS</code>）</div><div class="ar">→</div>
+  <div class="st"><b>③ 允许调试</b>连 <code>127.0.0.1:5555</code>，送出公钥；系统弹出「允许 USB 调试吗？」，用户按「允许」</div><div class="ar">→</div>
+  <div class="st"><b>④ 授权</b>执行 <code>grantbind</code>（以及需要时的 <code>pm grant</code>），桌面用真实绑定验证结果</div><div class="ar">→</div>
+  <div class="st"><b>⑤ 收尾</b>恢复 USB 调试原来的开关状态，删除密钥，回到选择器并添加刚才选的小组件</div>
+</div>
+<ul>
+<li>①② 的状态用 <code>Settings.Global.getUriFor()</code> 加 <code>ContentObserver</code> 实时监听。用户从设置返回时，页面已经自动前进，不需要再按任何按钮。</li>
+<li>③ 在 ② 满足后自动开始：先用 300ms 超时探测端口，通了才发起连接。系统对话框弹出时，页面上的「允许调试」显示「等待中」，并在左侧给出本机密钥指纹，与系统对话框里的指纹一致，用户可以核对。</li>
+<li>每一步只显示状态和一个动作按钮。唯一一句说明性文字是第 ① 步的「连按 7 次「版本号」」，这是系统要求的操作，桌面替用户做不了（见 §06 待确认）。</li>
+<li>出错时：
+  <ul>
+  <li>端口连不上：显示「无法连接本机调试端口」，给出「重试」与「其他方式」（路径 4–6）；</li>
+  <li>用户在系统对话框里按了「取消」：回到第 ③ 步，可以重试；</li>
+  <li>60 秒没有响应：同上。</li>
+  </ul></li>
+</ul>
+
+<h3>5.3 入口</h3>
+<ul>
+<li>首次启动引导里「启用第三方小组件」一步（M5 已规划），改为直接进入本机授权。</li>
+<li>小组件选择器里第一次选中第三方小组件时，授权面板默认焦点在「在本机授权」上。</li>
+<li>桌面设置里新增「小组件授权」状态行（文案已在白名单），未授权时可从这里进入。</li>
+</ul>
+
+<h3>5.4 最小 ADB 客户端</h3>
+<p>只实现旧式 RSA 认证与 <code>shell:</code> 服务，约 300 行，不引入第三方库。消息为 24 字节小端头（command、arg0、arg1、长度、校验和、command 取反），协议版本 <code>0x01000001</code>（校验和可为 0）。</p>
+<pre><span class="c">// 新模块 opt:localadb（或 core:diag 内）：只连 127.0.0.1，一次性会话，用完即关</span>
+<span class="k">class</span> LoopbackAdb(<span class="k">private val</span> key: AdbKey) {
+    <span class="k">suspend fun</span> shell(vararg cmds: String, port: Int = 5555): String = withContext(Dispatchers.IO) {
+        Socket().use { s -&gt;
+            s.connect(InetSocketAddress(<span class="s">"127.0.0.1"</span>, port), 1_000)
+            s.soTimeout = 60_000                                  <span class="c">// 等用户在系统对话框里按「允许」</span>
+            <span class="k">val</span> io = AdbIo(s)
+            io.send(CNXN, VERSION, 256 * 1024, <span class="s">"host::\u0000"</span>.toByteArray())
+            <span class="k">var</span> signed = <span class="k">false</span>
+            <span class="k">while</span> (<span class="k">true</span>) {
+                <span class="k">val</span> m = io.read()
+                <span class="k">when</span> {
+                    m.cmd == AUTH &amp;&amp; !signed -&gt; { io.send(AUTH, 2, 0, key.sign(m.data)); signed = <span class="k">true</span> }
+                    m.cmd == AUTH            -&gt; io.send(AUTH, 3, 0, key.adbPublicKey())   <span class="c">// 系统弹出确认框</span>
+                    m.cmd == CNXN            -&gt; <span class="k">break</span>
+                }
+            }
+            io.send(OPEN, 1, 0, (<span class="s">"shell:"</span> + cmds.joinToString(<span class="s">" &amp;&amp; "</span>) + <span class="s">"\u0000"</span>).toByteArray())
+            io.collectUntilClose(localId = 1)                        <span class="c">// WRTE 逐段回 OKAY，CLSE 结束</span>
+        }
+    }
+}
+
+<span class="c">// AndroidKeyStore 里的 RSA-2048，私钥不可导出。ADB 签的是 SHA-1 DigestInfo 前缀 + 20 字节令牌</span>
+<span class="k">class</span> AdbKey(<span class="k">private val</span> alias: String = <span class="s">"localadb"</span>) {
+    <span class="k">fun</span> sign(token: ByteArray): ByteArray = Signature.getInstance(<span class="s">"NONEwithRSA"</span>).run {
+        initSign(privateKey()); update(SHA1_DIGEST_INFO + token); sign()
+    }
+    <span class="k">fun</span> adbPublicKey(): ByteArray  <span class="c">// mincrypt RSAPublicKey：len、n0inv、n[64]、rr[64]、e，Base64 后接 " mylauncher@tv\0"</span>
+    <span class="k">fun</span> fingerprint(): String      <span class="c">// 公钥 Base64 解码后的 MD5，冒号分隔，与系统对话框一致</span>
+    <span class="k">fun</span> destroy() = KeyStore.getInstance(<span class="s">"AndroidKeyStore"</span>).apply { load(<span class="k">null</span>) }.deleteEntry(alias)
+}
+<span class="c">// 生成：KeyGenParameterSpec.Builder(alias, PURPOSE_SIGN).setKeySize(2048)</span>
+<span class="c">//        .setDigests(DIGEST_NONE).setSignaturePaddings(SIGNATURE_PADDING_RSA_PKCS1)  —— API 23 可用</span></pre>
+
+<h3>5.5 授权内容</h3>
+<div class="tbl"><table>
+<thead><tr><th>命令</th><th>何时执行</th></tr></thead>
+<tbody>
+<tr><td><code>appwidget grantbind --package com.github.mytv.launcher --user current</code></td><td>每次</td></tr>
+<tr><td><code>pm grant com.github.mytv.launcher android.permission.READ_TV_LISTINGS</code></td><td>有 TvProvider 且读取权限未授予时</td></tr>
+<tr><td><code>appops set com.github.mytv.launcher SYSTEM_ALERT_WINDOW allow</code>、<code>GET_USAGE_STATS allow</code></td><td>只在用户开启儿童模式、从儿童模式页进入本机授权时（M0 ⑨）</td></tr>
+<tr><td><code>settings put global adb_enabled 0</code></td><td>最后一条，单独发送；只在流程开始前 USB 调试是关着的、且「完成后关闭 USB 调试」为开时执行</td></tr>
+</tbody></table></div>
+<p>授权页在「允许调试」之前列出本次要授予的项目（「添加第三方小组件」「读取频道与节目」），用户知道按下「允许」换来的是什么。<code>grantbind</code> 写入系统的 <code>appwidgets.xml</code>，重启后仍然有效；卸载重装后需要重做（v3 §12）。</p>
+
+<h3>5.6 收尾与安全</h3>
+<ul>
+<li><strong>只连本机</strong>：目标地址写死为 <code>127.0.0.1</code>，不扫描、不连接局域网其他设备。</li>
+<li><strong>不常驻</strong>：没有后台服务，也不保留连接。每次授权都是一次性会话，执行完即关闭套接字。</li>
+<li><strong>恢复开关</strong>：流程开始时记下 <code>ADB_ENABLED</code> 的原值。原来关着的，结束后关回去；原来开着的，不动。</li>
+<li><strong>销毁密钥</strong>：授权验证成功后删除 Keystore 里的私钥。即使用户在系统对话框里勾了「一律允许」，设备里留下的公钥也再没有人能用。</li>
+<li><strong>没有静默</strong>：系统对话框必须由用户按「允许」，桌面不尝试自动点击，也不使用无障碍服务。</li>
+<li><strong>Android 17</strong>：本地网络权限（ADR-005）针对局域网地址；回环地址是否同样受限，P3 实测时一并确认。</li>
+</ul>
+
+<h3>5.7 5555 不通时：无线调试配对（第二阶段）</h3>
+<p>Android 11+ 的电视若只开放无线调试（TLS，端口随机），需要先配对。配对码显示在系统设置的「使用配对码配对设备」对话框里。AOSP 的 <code>PairingCodeFragment</code> 在 <code>onPause</code> 时会停止配对（11-06 已查明），所以用户不能切回桌面输入配对码。v4 的做法：</p>
+<ol>
+<li>授权页显示「手机与电脑」的二维码。这是一次只用于配对的临时会话。</li>
+<li>用户扫码后，在电视上打开配对码对话框。</li>
+<li>用户在手机网页上输入 6 位配对码。电视前台始终是系统对话框。</li>
+<li>桌面在后台用 <code>NsdManager</code> 发现本机的 <code>_adb-tls-pairing._tcp</code>，完成 SPAKE2 配对；再连 <code>_adb-tls-connect._tcp</code>，执行与 5.5 相同的命令。</li>
+</ol>
+<p>SPAKE2 与 TLS 导出密钥需要额外实现。可以移植 BoringSSL 的 SPAKE2，或引入 <code>libadb-android</code>（Apache-2.0）。两者都超出 §19 的依赖清单，需要单独的 ADR。无线调试要求设备连接 Wi-Fi，只接网线的电视走不了这条路。</p>
+
+<h3>5.8 系列应用的小组件可以不要授权（可选）</h3>
+<p>mytv-android 的「继续观看」与 mydv 的 Glance 小组件，可以经系列直连的 <code>call("widget")</code> 直接返回 <code>RemoteViews</code>。桌面用 <code>RemoteViews.apply()</code> 渲染，应用通过 <code>notifyChange</code> 通知更新。这条路不经过 AppWidgetService，也就不需要绑定授权，但需要系列应用配合，列为可选项。</p>
+</section>
+<section class="doc" id="s6">
+<span class="num">06</span>
+<h2>文案增量</h2>
+<p>界面文字仍受 <code>ui_copy.json</code> 白名单与禁用词约束。下面是 v4 需要新增的全部文字；其余沿用现有白名单（启用第三方小组件、这台电视没有提供小组件授权界面…、通过 Shizuku 授权、用电脑授权、去设置、重试、完成、等待中、已授予、允许、管理频道、显示、不显示、待处理、环境模式、小组件授权）。</p>
+<div class="tbl"><table>
+<thead><tr><th>文字</th><th>位置</th><th>类型</th></tr></thead>
+<tbody>
+<tr><td>显示应用推送的频道</td><td>首次启动引导</td><td>精确</td></tr>
+<tr><td>频道与节目：已授予　/　频道与节目：未授予</td><td>管理频道页顶部</td><td>精确（与「悬浮窗：已授予」同格式）</td></tr>
+<tr><td>打开「…」</td><td>「此刻」卡按钮</td><td>模式 <code>^打开「.+」$</code></td></tr>
+<tr><td>在本机授权　·　其他方式</td><td>小组件授权面板</td><td>精确</td></tr>
+<tr><td>开发者选项　·　USB 调试　·　允许调试</td><td>本机授权步骤名</td><td>精确</td></tr>
+<tr><td>添加第三方小组件　·　读取频道与节目</td><td>本机授权：本次授予的项目</td><td>精确</td></tr>
+<tr><td>完成后关闭 USB 调试</td><td>本机授权开关</td><td>精确</td></tr>
+<tr><td>无法连接本机调试端口</td><td>本机授权错误</td><td>精确</td></tr>
+<tr><td>密钥指纹 3A:5F:…</td><td>本机授权左栏</td><td>模式 <code>^密钥指纹 [0-9A-F:]+$</code></td></tr>
+<tr><td>连按 7 次「版本号」</td><td>本机授权第 ① 步副标题</td><td>精确 · <span class="pill chg">待确认</span></td></tr>
+</tbody></table></div>
+<div class="callout warn"><b class="t">待确认：唯一一句操作说明</b>「连按 7 次「版本号」」属于操作说明，与「界面里不放操作提示」的原则冲突。保留的理由：打开开发者选项是系统要求的动作，桌面替用户做不了，也没有别的界面能告诉用户。如果不要，第 ① 步只显示「开发者选项 · 关」和「去设置」，用户需要自己知道这个操作。原型里暂时保留。</div>
+</section>
+
+<section class="doc" id="s7">
+<span class="num">07</span>
+<h2>对计划与验收的影响</h2>
+<p>本稿是提案，没有改动任何冻结文件（AGENTS.md、PLAN.md、v3 设计稿、<code>acceptance/</code>）。批准后按 AGENTS.md 的流程处理：先写 ADR，再改 PLAN 与工具包，然后重新冻结。</p>
+<h3>7.1 需要的 ADR</h3>
+<div class="tbl"><table>
+<thead><tr><th>编号（docs/adr）</th><th>内容</th></tr></thead>
+<tbody>
+<tr><td>ADR-008</td><td>首页按 Android TV 16 系统桌面校准：Hero 永不隐藏（「此刻」卡）；横幅应用行上移；顶栏「搜索」在前，取消工具胶囊（改 ADR-004）；焦点放大、不画外框、卡下说明；浏览态去掉信息头，背景改为模糊色，基线 y 156；管理频道改胶囊</td></tr>
+<tr><td>ADR-009</td><td>频道：运行时申请读取权限；上屏规则按平台语义；系列直连按包启用</td></tr>
+<tr><td>ADR-010</td><td>本机授权（127.0.0.1:5555）：协议范围、授予项、收尾与安全边界</td></tr>
+<tr><td>ADR-011（可选）</td><td>无线调试配对：自写 SPAKE2 或引入 libadb-android</td></tr>
+</tbody></table></div>
+
+<h3>7.2 受影响的检查</h3>
+<div class="tbl"><table>
+<thead><tr><th>检查</th><th>现在的判据</th><th>v4</th><th></th></tr></thead>
+<tbody>
+<tr><td>准备阶段</td><td>桌面用 <code>install -g</code> 安装；M5 的 <code>reprepare</code> 再 <code>pm grant</code></td><td>桌面不带 <code>-g</code>（夹具与探针照旧）；需要权限的检查先走 N1</td><td><span class="pill chg">改</span></td></tr>
+<tr><td>D103</td><td>没有内容来源时无 Hero，应用行为第一行</td><td>没有内容来源时 Hero 为「此刻」卡（<code>hero.kind = moment</code>），应用行为 Hero 下第一行，HOME 后焦点在 Hero 主按钮</td><td><span class="pill chg">改</span></td></tr>
+<tr><td>D105</td><td>应用行最多 10 个</td><td>不变（横幅）</td><td><span class="pill same">不变</span></td></tr>
+<tr><td>D106 / D107</td><td>浏览态焦点行顶部 y 236、行内 x 48</td><td>焦点行卡片顶部 y 156、行内 x 54（实测）；焦点在「你的应用」时属于 Hero 态，不按此基线</td><td><span class="pill chg">改</span></td></tr>
+<tr><td>D203</td><td>焦点环对比度 ≥ 3</td><td>默认不画焦点环。改为判定焦点项放大（内容 ≥ 1.15 倍、应用 ≥ 1.25 倍）且卡下出现说明</td><td><span class="pill chg">改</span></td></tr>
+<tr><td>D215</td><td>高对比焦点框</td><td>不变：开启后 4dp 白框加 2dp 黑描边</td><td><span class="pill same">不变</span></td></tr>
+<tr><td>D214（人工）</td><td>焦点形变、玻璃、配色与原型一致</td><td>对照原型改为本稿</td><td><span class="pill chg">改</span></td></tr>
+<tr><td>D301</td><td>非系列应用的请求进入待处理，主页不显示</td><td>非系列应用的第一次请求 → 显示；同一应用的第二个频道请求 → 待处理</td><td><span class="pill chg">改</span></td></tr>
+<tr><td>D302 / D303 / D311–D313</td><td>—</td><td>不变</td><td><span class="pill same">不变</span></td></tr>
+<tr><td>D314</td><td>不在信任名单的直连 Provider：不调用、频道待处理</td><td>仍不调用；它经 TvProvider 发布的频道按第三方规则处理</td><td><span class="pill chg">改</span></td></tr>
+<tr><td>D315</td><td>API 23–25 从直连读取</td><td>扩为：TvProvider 里没有该系列应用的行时读直连（任何 API）</td><td><span class="pill chg">扩</span></td></tr>
+<tr><td>D316</td><td>授权页 → 用电脑授权 → grantbind → 添加成功</td><td>授权页 → 在本机授权 → 系统对话框「允许」→ 添加成功；电脑路径移到「其他方式」后另测</td><td><span class="pill chg">改</span></td></tr>
+<tr><td>D317–D326</td><td>—</td><td>不变</td><td><span class="pill same">不变</span></td></tr>
+<tr><td>D501</td><td>首次启动引导</td><td>多一步「显示应用推送的频道」</td><td><span class="pill chg">改</span></td></tr>
+</tbody></table></div>
+<h3>7.3 建议新增的检查</h3>
+<div class="tbl"><table>
+<thead><tr><th>编号</th><th>内容</th></tr></thead>
+<tbody>
+<tr><td>N1</td><td>读取权限：不预先授予；引导页弹出系统对话框，允许后频道与继续观看上屏；拒绝后管理频道页显示「频道与节目：未授予」，按「允许」能再次授予</td></tr>
+<tr><td>N2</td><td>默认上屏：<code>browsable=1</code> 的频道、某应用的第一个请求、某应用 <code>_id</code> 最小的预览频道直接显示；同一应用之后的请求待处理；用户关掉的不被自动规则改回</td></tr>
+<tr><td>N3</td><td>本机授权：从「开发者选项 关」开始，经系统对话框「允许」后，<code>grantbind</code> 生效、小组件添加成功；结束后 <code>adb_enabled</code> 恢复原值，Keystore 里不再有授权密钥</td></tr>
+<tr><td>N4</td><td>Hero 永不留空：清空全部内容来源后，首页第一屏是「此刻」卡，两个按钮都有动作</td></tr>
+<tr><td>N5</td><td>系列直连按包启用：API 26+、TvProvider 存在但系列夹具不发布时，主页显示直连提供的行</td></tr>
+</tbody></table></div>
+
+<h3>7.4 CONTRACT 增量</h3>
+<ul>
+<li>标签：<code>hero:open</code>、<code>hero:ambient</code>（「此刻」卡按钮）；<code>picker:auth:local</code>、<code>picker:auth:other</code>；页面 <code>local_auth</code>，以及 <code>local_auth:dev</code>、<code>local_auth:adb</code>、<code>local_auth:allow</code>、<code>local_auth:restore</code>（开关）、<code>local_auth:retry</code>、<code>local_auth:other</code>、<code>local_auth:done</code>；<code>channels:perm</code>；<code>onboarding:channels</code>。</li>
+<li>状态接口：<code>page</code> 增加 <code>local_auth</code>；<code>hero</code> 增加 <code>kind</code>（<code>content | moment</code>）；新增 <code>permissions.tvListings</code>（布尔）与 <code>localAuth</code>（<code>{"state": "idle | dev | adb | connecting | waiting | granting | done | failed", "adbWasEnabled": false, "keyPresent": false}</code>）。</li>
+<li><code>approvals[].state</code> 不变；另加 <code>reason</code>（<code>series | system | first_request | default | user</code>），便于 N2 判定。</li>
+</ul>
+</section>
+
+<section class="doc" id="s8">
+<span class="num">08</span>
+<h2>实施顺序与只能在真机确认的项</h2>
+<div class="tbl"><table>
+<thead><tr><th>阶段</th><th>内容</th><th>效果</th></tr></thead>
+<tbody>
+<tr><td>P0</td><td>运行时申请 <code>READ_TV_LISTINGS</code>（引导页 + 管理频道页），授予后刷新；验收去掉桌面的 <code>-g</code></td><td>改动最小，真机立刻能看到继续观看、Hero 与系列应用频道</td></tr>
+<tr><td>P1</td><td>上屏规则（4.2）与系列直连按包启用（4.3）</td><td>第三方应用的默认频道上屏</td></tr>
+<tr><td>P2</td><td>首页按 §03 的实测尺寸调整：横幅应用行、顶栏、放大焦点与卡下说明、模糊背景、「此刻」卡、管理频道胶囊</td><td>首屏与系统桌面一致，没有数据也不空</td></tr>
+<tr><td>P3</td><td>本机授权（5555）。第一项先实测：应用进程直连本机 5555 → 系统对话框 → shell</td><td>小组件不用电脑</td></tr>
+<tr><td>P4（可选）</td><td>无线调试配对；系列小组件直连</td><td>覆盖只开放无线调试的设备</td></tr>
+</tbody></table></div>
+<h3>只能在真机上确认（并入 PLAN 4.1）</h3>
+<ul>
+<li>打开「USB 调试」后，各品牌电视是否监听 5555：Google TV 设备、国产电视（TCL、海信、小米等）分别记录。</li>
+<li>「允许 USB 调试吗？」对话框在各固件上是否出现、能否用遥控器操作；有的固件对网络调试另有独立开关。</li>
+<li>shell 执行 <code>settings put global adb_enabled 0</code> 是否被固件拦截。</li>
+<li><code>READ_TV_LISTINGS</code> 的系统权限对话框在国产固件上是否存在、是否被厂商策略拦截。</li>
+<li>国产应用是否都带 TV 横幅；没有横幅的比例决定合成横幅的使用频率。</li>
+</ul>
+</section>
+
+<section class="doc" id="s9">
+<span class="num">09</span>
+<h2>依据</h2>
+<ul>
+<li>Android 开发者文档：<code>TvContract.requestChannelBrowsable(Context, long)</code>，"The first request from a package is guaranteed to be approved."；<code>ACTION_REQUEST_CHANNEL_BROWSABLE</code>。</li>
+<li>AOSP <code>TvProvider</code>：无 <code>ACCESS_ALL_EPG_DATA</code> 时带 selection 抛 SecurityException，持 <code>READ_TV_LISTINGS</code> 可读自身行与 <code>searchable = 1</code> 的行（v3 §11；M0 ④ 实测）。</li>
+<li>AOSP <code>packages/modules/adb</code>：<code>protocol.txt</code>（消息格式、CNXN/AUTH/OPEN/WRTE/CLSE）、<code>adb_auth</code>（RSA 公钥格式与签名方式）、<code>UsbDebuggingActivity</code>（确认对话框）、<code>PairingCodeFragment</code>（离开即停止配对）。</li>
+<li>AOSP <code>AppWidgetServiceImpl</code>：<code>setBindAppWidgetPermission</code> 由 shell 的 <code>appwidget grantbind</code> 调用，写入 <code>appwidgets.xml</code>（v3 §12）。</li>
+<li>本仓库：<code>docs/m0/m0-results.json</code>（④⑤⑥⑧⑨）；<code>acceptance/mla/device.py:247</code>、<code>acceptance/run.py:224</code>（<code>install -g</code>）；<code>app/src/main/AndroidManifest.xml:12</code>；<code>app/src/main/kotlin/com/github/mytv/launcher/MainActivity.kt:34</code>；<code>data/channels/src/main/kotlin/com/github/mytv/data/channels/ChannelRepository.kt:126</code>、<code>:399</code>。</li>
+<li>2026-11-06 自连实测：api34g，主机端最小客户端经端口转发连接设备 <code>127.0.0.1:5555</code>，系统确认后得到 uid 2000 的 shell。</li>
+<li>对照截图：现有实现取自 <code>acceptance/out/20261107-215021-M4-accept/api34g/031、033、042</code>；系统桌面取自 2026-12-05 在 ATV16_Test（API 36）上的截屏。都缩小后存于 <code>docs/v4/</code>。</li>
+</ul>
+</section>
+</main>
+</div>
+</div>
+<script>
+(() => {
+'use strict';
+const $ = (s, r = document) => r.querySelector(s);
+const tv = $('#tv'), stage = $('#stage');
+
+/* ---------- 确定性随机与场景图（SVG data URI） ---------- */
+function rng(seed){let a = seed >>> 0;return () => {a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296;};}
+const hsl = (h, s, l, a = 1) => `hsla(${h},${s}%,${l}%,${a})`;
+const sceneCache = new Map();
+function scene(kind, h, seed = 1){
+  const key = kind + h + ':' + seed;
+  if (sceneCache.has(key)) return sceneCache.get(key);
+  const R = rng(seed * 9973 + h), W = 640, Ht = 360;
+  let g = `<defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1">`;
+  let body = '';
+  const ridge = (y, amp, col, n = 9) => {let d = `M0 ${Ht} L0 ${y}`;for (let i = 1; i <= n; i++){d += ` L${(W / n * i).toFixed(0)} ${(y - R() * amp).toFixed(0)}`;}return `<path d="${d} L${W} ${Ht} Z" fill="${col}"/>`;};
+  switch (kind){
+    case 'mountain':
+      g += `<stop offset="0" stop-color="${hsl(h, 55, 62)}"/><stop offset="1" stop-color="${hsl(h + 30, 60, 84)}"/>`;
+      body = `<circle cx="${430 + R() * 120}" cy="120" r="46" fill="${hsl(h + 40, 90, 92)}"/>` + ridge(210, 90, hsl(h, 30, 52)) + ridge(250, 70, hsl(h, 32, 36)) + ridge(300, 50, hsl(h, 36, 20));
+      break;
+    case 'city':
+      g += `<stop offset="0" stop-color="${hsl(h, 60, 12)}"/><stop offset="1" stop-color="${hsl(h + 30, 70, 38)}"/>`;
+      for (let x = 0; x < W; x += 28 + R() * 20){const bh = 80 + R() * 190, bw = 22 + R() * 30;body += `<rect x="${x}" y="${Ht - bh}" width="${bw}" height="${bh}" fill="${hsl(h, 30, 8 + R() * 8)}"/>`;
+        for (let k = 0; k < 6; k++) if (R() < .6) body += `<rect x="${x + 4 + R() * (bw - 8)}" y="${Ht - bh + 8 + R() * (bh - 16)}" width="3" height="4" fill="${hsl(45, 100, 70, .9)}"/>`;}
+      break;
+    case 'sea':
+      g += `<stop offset="0" stop-color="${hsl(h + 20, 70, 70)}"/><stop offset=".55" stop-color="${hsl(h + 40, 85, 80)}"/><stop offset=".56" stop-color="${hsl(h, 55, 38)}"/><stop offset="1" stop-color="${hsl(h, 60, 18)}"/>`;
+      body = `<circle cx="${200 + R() * 240}" cy="196" r="38" fill="${hsl(40, 100, 88)}"/>`;
+      for (let i = 0; i < 14; i++) body += `<rect x="${R() * W}" y="${210 + R() * 140}" width="${30 + R() * 90}" height="2" fill="rgba(255,255,255,.25)"/>`;
+      break;
+    case 'stars':
+      g += `<stop offset="0" stop-color="${hsl(h, 70, 6)}"/><stop offset="1" stop-color="${hsl(h + 20, 60, 24)}"/>`;
+      for (let i = 0; i < 120; i++) body += `<circle cx="${R() * W}" cy="${R() * 260}" r="${R() * 1.4 + .3}" fill="rgba(255,255,255,${.4 + R() * .6})"/>`;
+      body += ridge(280, 60, hsl(h, 30, 6));
+      break;
+    case 'bokeh':
+      g += `<stop offset="0" stop-color="${hsl(h, 50, 14)}"/><stop offset="1" stop-color="${hsl(h + 40, 60, 26)}"/>`;
+      for (let i = 0; i < 26; i++) body += `<circle cx="${R() * W}" cy="${R() * Ht}" r="${10 + R() * 46}" fill="${hsl(h + R() * 80 - 40, 90, 70, .1 + R() * .25)}"/>`;
+      break;
+    case 'sakura':
+      g += `<stop offset="0" stop-color="${hsl(340, 70, 86)}"/><stop offset="1" stop-color="${hsl(h, 60, 70)}"/>`;
+      body = `<path d="M0 360 C120 220 200 160 300 60" stroke="${hsl(10, 25, 25)}" stroke-width="16" fill="none"/>`;
+      for (let i = 0; i < 70; i++) body += `<circle cx="${R() * 420}" cy="${R() * 300}" r="${3 + R() * 9}" fill="${hsl(340 + R() * 20, 80, 80 + R() * 12, .85)}"/>`;
+      break;
+    case 'aurora':
+      g += `<stop offset="0" stop-color="${hsl(230, 60, 8)}"/><stop offset="1" stop-color="${hsl(220, 50, 20)}"/>`;
+      for (let i = 0; i < 4; i++) body += `<path d="M0 ${120 + i * 26} C160 ${40 + R() * 80} 380 ${200 + R() * 60} 640 ${60 + i * 30}" stroke="${hsl(h + i * 18, 90, 60, .35)}" stroke-width="${30 + R() * 30}" fill="none"/>`;
+      for (let i = 0; i < 60; i++) body += `<circle cx="${R() * W}" cy="${R() * 200}" r="${R() + .3}" fill="#fff" opacity=".7"/>`;
+      body += ridge(300, 40, hsl(220, 30, 6));
+      break;
+    case 'forest':
+      g += `<stop offset="0" stop-color="${hsl(h, 40, 70)}"/><stop offset="1" stop-color="${hsl(h + 20, 40, 40)}"/>`;
+      for (let L = 0; L < 3; L++) for (let x = -20; x < W; x += 26 + R() * 30){const th = 90 + R() * 120 + L * 30, by = 300 + L * 30;body += `<path d="M${x} ${by} L${x + 22} ${by - th} L${x + 44} ${by} Z" fill="${hsl(h + 10, 30, 32 - L * 9)}"/>`;}
+      break;
+    default:
+      g += `<stop offset="0" stop-color="${hsl(h, 70, 40)}"/><stop offset="1" stop-color="${hsl(h + 60, 70, 24)}"/>`;
+      for (let i = 0; i < 6; i++) body += `<circle cx="${R() * W}" cy="${R() * Ht}" r="${60 + R() * 120}" fill="${hsl(h + R() * 90, 80, 60, .25)}"/>`;
+  }
+  g += `</linearGradient></defs><rect width="${W}" height="${Ht}" fill="url(#s)"/>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${Ht}" preserveAspectRatio="xMidYMid slice">${g}${body}</svg>`;
+  const url = `url('data:image/svg+xml,${encodeURIComponent(svg)}')`;
+  sceneCache.set(key, url);
+  return url;
+}
+
+/* ---------- 图标 ---------- */
+const ICON = {
+  mic:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>',
+  search:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>',
+  ambient:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="13" rx="2.5"/><path d="M6.5 15l3.5-4 3 3 2-2 2.5 3"/></svg>',
+  qs:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2.2"/><circle cx="8" cy="17" r="2.2"/></svg>',
+  cloud:'<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 17.8 8.5 4.75 4.75 0 0 1 17.25 18H7z" opacity=".92"/></svg>',
+  play:'<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l12.5-7.5z"/></svg>',
+  plus:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  check:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+  info:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>',
+  open:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
+  bt:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7l10 10-5 4V3l5 4L7 17"/></svg>',
+  dnd:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M7.5 12h9"/></svg>',
+  saver:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>',
+  gear:'<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.47.47 0 0 0-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.48.48 0 0 0-.59.22L2.74 8.87a.47.47 0 0 0 .12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.47.47 0 0 0-.12-.61zM12 15.6a3.6 3.6 0 1 1 0-7.2 3.6 3.6 0 0 1 0 7.2z"/></svg>',
+  wifi:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.6 16a5 5 0 0 1 6.8 0"/><circle cx="12" cy="19.2" r="1.3" fill="currentColor"/></svg>'
+};
+const GLYPH = {
+  play:'<path d="M9 6v12l10-6z" fill="#fff"/>',
+  film:'<rect x="4" y="6" width="16" height="12" rx="2" fill="none" stroke="#fff" stroke-width="2.2"/><path d="M4 10h16M4 14h16" stroke="#fff" stroke-width="1.6"/>',
+  note:'<path d="M15 4v10.5a3 3 0 1 1-2-2.8V7l6-1.5" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/>',
+  sun:'<circle cx="12" cy="12" r="5" fill="#fff"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2" stroke="#fff" stroke-width="2"/>',
+  folder:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="#fff"/>',
+  bag:'<path d="M5 8h14l-1 12H6z" fill="#fff"/><path d="M9 8V6a3 3 0 0 1 6 0v2" stroke="#fff" stroke-width="2" fill="none"/>',
+  gear:'<circle cx="12" cy="12" r="4" fill="none" stroke="#fff" stroke-width="2.6"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1" stroke="#fff" stroke-width="2.4"/>',
+  photo:'<rect x="3" y="5" width="18" height="14" rx="2.5" fill="#fff"/><path d="M6 16l4-5 3 3.5 2-2 3 3.5z" fill="rgba(0,0,0,.35)"/>',
+  spark:'<path d="M12 2l2.6 6.6L21 11l-6.4 2.4L12 20l-2.6-6.6L3 11l6.4-2.4z" fill="#fff"/>',
+  wave:'<path d="M3 12c2-4 4-4 6 0s4 4 6 0 4-4 6 0" stroke="#fff" stroke-width="2.6" fill="none" stroke-linecap="round"/>',
+  dolphin:'<path d="M3 15c3-7 10-9 16-6l2-3 .5 5c-3 0-5 1-7 3l1 3-4-2c-3 1-6 1-8 0z" fill="#fff"/>',
+  bolt:'<path d="M13 2L4 14h6l-1 8 9-12h-6z" fill="#fff"/>'
+};
+const glyph = k => `<svg class="g" viewBox="0 0 24 24">${GLYPH[k] || GLYPH.play}</svg>`;
+
+/* ---------- 数据 ---------- */
+const APPS = [
+  {id:'mybv', name:'myBV', series:true, sfx:'BV', g:'play', h:330},
+  {id:'mytv', name:'mytv', series:true, sfx:'TV Live', g:'film', h:215},
+  {id:'mydv', name:'myDV', series:true, sfx:'DV', g:'play', h:268},
+  {id:'spark', name:'星火视频', g:'spark', h:18},
+  {id:'dolphin', name:'海豚影院', g:'dolphin', h:192},
+  {id:'folder:av', folder:true, name:'影音', kids:['cloud', 'player', 'album']},
+  {id:'weather', name:'天气通', g:'sun', h:40, widget:{name:'天气通 · 天气', w:220, h:144}},
+  {id:'files', name:'文件管理', g:'folder', h:48},
+  {id:'store', name:'应用商店', g:'bag', h:150},
+  {id:'settings', name:'设置', g:'gear', h:220, system:true},
+  {id:'cloud', name:'云听音乐', g:'note', h:280, widget:{name:'云听音乐 · 正在播放', w:300, h:144}},
+  {id:'player', name:'万能播放器', g:'play', h:5},
+  {id:'album', name:'家庭相册', g:'photo', h:170, widget:{name:'家庭相册 · 照片', w:220, h:144}},
+  {id:'shizuku', name:'Shizuku', g:'bolt', h:200},
+  {id:'kids', name:'儿童乐园', g:'spark', h:95}
+];
+const MYDV_WIDGET = {name:'myDV · 继续观看', w:300, h:144};
+APPS.find(a => a.id === 'mydv').widget = MYDV_WIDGET;
+
+const P = (t, kind, h, seed, x = {}) => Object.assign({t, kind, h, seed}, x);
+const CHANNELS = [
+  {id:'mybv.recommend', app:'mybv', name:'推荐', ratio:16 / 9, series:true, reason:'series', progs:[
+    P('城市夜行 4K', 'city', 230, 1, {meta:'4K · 城市 · 42 分钟', d:'从黄昏到凌晨，一台相机走完这座城市的十二个街区。'}),
+    P('海边日落延时', 'sea', 25, 2, {meta:'延时 · 18 分钟', d:'同一片海湾，连续拍了三十个傍晚。'}),
+    P('极光下的露营', 'aurora', 150, 3, {meta:'旅行 · 27 分钟', d:'零下二十度的夜里，等一场不确定的极光。'}),
+    P('山间骑行第一视角', 'forest', 110, 4, {meta:'运动 · 35 分钟'}),
+    P('深海纪录', 'sea', 210, 5, {meta:'纪录 · 50 分钟'})]},
+  {id:'mytv.favorites', app:'mytv', name:'收藏的频道', ratio:1, series:true, reason:'series', live:true, progs:[
+    P('新闻频道', 'abstract', 210, 11, {logo:true}), P('纪实频道', 'abstract', 30, 12, {logo:true}),
+    P('体育频道', 'abstract', 130, 13, {logo:true}), P('少儿频道', 'abstract', 300, 14, {logo:true}), P('电影频道', 'abstract', 0, 15, {logo:true})]},
+  {id:'spark.hot', app:'spark', name:'热播', ratio:2 / 3, reason:'first_request', progs:[
+    P('雾港来信', 'bokeh', 200, 21, {meta:'剧集 · 24 集 · 悬疑', d:'一封迟到三十年的信，把港口小镇所有人的秘密翻了出来。'}),
+    P('长夜将尽', 'stars', 250, 22, {meta:'电影 · 剧情'}), P('晚风车站', 'sakura', 345, 23, {meta:'剧集 · 12 集'}),
+    P('白塔之下', 'mountain', 200, 24, {meta:'剧集 · 30 集'}), P('第七封信', 'city', 280, 25, {meta:'电影 · 悬疑'}), P('潮汐', 'sea', 190, 26, {meta:'电影'})]},
+  {id:'cloud.daily', app:'cloud', name:'每日推荐', ratio:1, reason:'system', progs:[
+    P('夜航', 'stars', 260, 31, {meta:'歌单 · 32 首', d:'适合开着窗、关着灯的夜晚。'}), P('雨天的咖啡馆', 'bokeh', 30, 32, {meta:'歌单 · 28 首'}),
+    P('城市漫游', 'city', 300, 33, {meta:'歌单 · 40 首'}), P('森林呼吸', 'forest', 120, 34, {meta:'白噪音'})]},
+  {id:'dolphin.featured', app:'dolphin', name:'精选', ratio:16 / 9, reason:'default', progs:[
+    P('冰川之歌', 'mountain', 195, 41, {meta:'纪录片 · 6 集', d:'跟随科考队在冰川上度过一整年。'}), P('沙丘', 'sea', 35, 42, {meta:'电影 · 科幻'}),
+    P('樱花季', 'sakura', 340, 43, {meta:'旅行 · 22 分钟'}), P('夜色东京', 'city', 260, 44, {meta:'旅行 · 40 分钟'})]},
+  {id:'dolphin.docs', app:'dolphin', name:'纪录片', ratio:16 / 9, reason:'pending', progs:[
+    P('鸟瞰大地', 'forest', 95, 51, {meta:'纪录片'}), P('海洋深处', 'sea', 215, 52, {meta:'纪录片'}), P('极地', 'aurora', 170, 53, {meta:'纪录片'})]}
+];
+const WATCH_NEXT = [
+  {id:'wn:1', app:'spark', t:'樱花街 7 号', cap:'S1 E5 · 剩 9 分钟', p:.72, kind:'sakura', h:345, seed:61, meta:'剧集 · 第一季', d:'搬进樱花街的第五天，楼下的面包店终于开门了。'},
+  {id:'wn:2', app:'mybv', t:'沙漠星空', cap:'剩 23 分钟', p:.38, kind:'stars', h:30, seed:62, meta:'延时 · 41 分钟', d:'撒哈拉的一个无月之夜，银河从地平线升起。'},
+  {id:'wn:3', app:'dolphin', t:'咖啡与雨', cap:'剩 41 分钟', p:.2, kind:'bokeh', h:25, seed:63, meta:'电影 · 剧情'},
+  {id:'wn:4', app:'mydv', t:'雪线之上', cap:'第 3 集 · 剩 12 分钟', p:.55, kind:'mountain', h:205, seed:64, meta:'纪录片 · 8 集'}
+];
+const MOMENT = {kind:'mountain', h:200, seed:77, credit:'© 必应每日一图 · 冰川湖畔的晨雾'};
+const BUILTIN_WIDGETS = [
+  {id:'widget:builtin:clock', name:'时钟与天气', builtin:true, w:300, h:144},
+  {id:'widget:builtin:weather', name:'天气', builtin:true, w:220, h:144}
+];
+
+/* ---------- 状态 ---------- */
+const S = {
+  perm:true, push:true, auth:'loop',
+  page:'home', prevPage:'home', tab:0,
+  heroIdx:0, watchlist:new Set(['spark.hot#0']),
+  approvals:{}, removedProgs:new Set(), removedWN:new Set(),
+  hidden:new Set(), uninstalled:new Set(),
+  order:APPS.slice(0, 10).map(a => a.id),
+  widgets:[BUILTIN_WIDGETS[0]],
+  homeWidgets:new Set(['widget:builtin:clock']),
+  bound:false, bt:true, dnd:false,
+  sysDev:false, sysAdb:false, adbWas:false, restoreAdb:true, taps:0,
+  la:'idle', pickedWidget:null, lastApp:'mybv'
+};
+CHANNELS.forEach(c => { S.approvals[c.id] = c.reason === 'pending' ? 'pending' : 'approved'; });
+const appOf = id => APPS.find(a => a.id === id);
+const alive = id => !S.uninstalled.has(id);
+
+/* ---------- 工具 ---------- */
+const mk = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+const pad = n => String(n).padStart(2, '0');
+const nowHM = () => { const d = new Date(); return d.getHours() + ':' + pad(d.getMinutes()); };
+const DATE_LINE = '12月5日 周六 · 十月廿七 · 多云 16°';
+const appBg = a => a.id === 'search' ? 'hsl(220 10% 22%)' : `linear-gradient(135deg,hsl(${a.h} 72% 46%),hsl(${a.h + 28} 78% 28%))`;
+const appDot = a => `<i style="background:${appBg(a)}"></i>`;
+function bannerHTML(a){
+  if (a.folder){
+    const kids = a.kids.filter(alive).map(appOf); let cells = '';
+    for (let i = 0; i < 9; i++) cells += `<span style="background:${kids[i] ? appBg(kids[i]) : 'rgba(255,255,255,.06)'}"></span>`;
+    return `<div class="folder">${cells}</div>`;
+  }
+  if (a.series) return `<div class="banner" style="background:${appBg(a)}">${glyph(a.g)}<span class="my">my</span><span class="n">${a.sfx}</span></div>`;
+  return `<div class="banner" style="background:${appBg(a)}">${glyph(a.g)}<span class="n">${a.name}</span></div>`;
+}
+let toastT = 0;
+function toast(t, sys){ const n = $(sys ? '#systoast' : '#toast'); n.textContent = t; n.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => n.classList.remove('on'), 1800); }
+
+/* ---------- 层与焦点引擎 ---------- */
+const layers = [];
+const topL = () => layers[layers.length - 1];
+const mkLayer = (name, el, o = {}) => Object.assign({name, el, rows:[], r:0, c:0, mem:{}, items:{}}, o);
+function reg(L, id, node, hd = {}){ node.dataset.id = id; L.items[id] = Object.assign({id, el:node}, hd); return node; }
+const cur = L => { const row = L.rows[L.r]; return row && L.items[row.ids[L.c]]; };
+function setFocus(L, r, c){
+  const prev = cur(L); if (prev) prev.el.classList.remove('focused');
+  L.r = r; L.c = c;
+  const row = L.rows[r]; if (!row) return;
+  if (row.mem !== false) L.mem[row.key] = c;
+  const it = cur(L); if (!it) return;
+  it.el.classList.add('focused');
+  if (L.onFocus) L.onFocus(it, row);
+  if (it.focus) it.focus();
+  readout();
+}
+function focusId(L, id){ for (let r = 0; r < L.rows.length; r++){ const c = L.rows[r].ids.indexOf(id); if (c >= 0){ setFocus(L, r, c); return true; } } return false; }
+function invalid(){ const it = layers.length && cur(topL()); if (!it) return; const n = it.el; n.classList.remove('invalid'); void n.offsetWidth; n.classList.add('invalid'); }
+function nearest(L, tr){
+  const it = cur(L); if (!it) return 0;
+  const r0 = it.el.getBoundingClientRect(), x0 = r0.left + r0.width / 2;
+  let best = 0, bd = 1e9;
+  tr.ids.forEach((id, i) => { const r = L.items[id].el.getBoundingClientRect(), d = Math.abs(r.left + r.width / 2 - x0); if (d < bd){ bd = d; best = i; } });
+  return best;
+}
+function move(L, d){
+  const row = L.rows[L.r];
+  if (d === 'left' || d === 'right'){
+    const nc = L.c + (d === 'left' ? -1 : 1);
+    if (!row || nc < 0 || nc >= row.ids.length){ if (L.edge && L.edge(d)) return; return invalid(); }
+    return setFocus(L, L.r, nc);
+  }
+  const step = d === 'up' ? -1 : 1; let nr = L.r + step;
+  while (L.rows[nr] && !L.rows[nr].ids.length) nr += step;
+  const tr = L.rows[nr];
+  if (!tr){ if (L.edge && L.edge(d)) return; return invalid(); }
+  let nc;
+  if (tr.enter) nc = tr.enter();
+  else if (tr.mem !== false && L.mem[tr.key] != null) nc = L.mem[tr.key];
+  else nc = nearest(L, tr);
+  setFocus(L, nr, Math.max(0, Math.min(nc, tr.ids.length - 1)));
+}
+function pushLayer(L, focus){
+  tv.append(L.el); layers.push(L);
+  if (typeof focus === 'string') focusId(L, focus); else setFocus(L, L.r, L.c);
+}
+function closeTop(){
+  const L = layers.pop(); if (!L) return;
+  L.el.remove(); if (L.onClose) L.onClose();
+  const B = topL(); if (B){ const it = cur(B); if (it) it.el.classList.add('focused'); if (B.refocus) B.refocus(); }
+  readout();
+}
+function closeOverlays(){ while (layers.length > 1) closeTop(); }
+
+/* ---------- 背景与取色 ---------- */
+let bdOn = 'A', bdUrl = '', bdT = 0, hueT = 0;
+function setBackdrop(url, delay = 0){
+  clearTimeout(bdT);
+  const go = () => {
+    if (url === bdUrl) return; bdUrl = url;
+    const next = bdOn === 'A' ? 'B' : 'A', a = $('#bd' + bdOn), b = $('#bd' + next);
+    if (url){ b.style.backgroundImage = url; b.classList.add('on'); } else b.classList.remove('on');
+    a.classList.remove('on'); bdOn = next;
+  };
+  delay ? (bdT = setTimeout(go, delay)) : go();
+}
+function setHue(hh, delay = 180){ clearTimeout(hueT); hueT = setTimeout(() => tv.style.setProperty('--h', hh), delay); }
+
+/* ---------- 顶栏 ---------- */
+const TAB_IDS = ['tab:home', 'tab:apps', 'tab:widgets'];
+let tabT = 0;
+function buildTop(L){
+  const bar = mk('div', 'topbar'), tabs = mk('div', 'tabs'), tools = mk('div', 'tools');
+  tabs.append(reg(L, 'nav:search', mk('div', 'tab srch', ICON.mic + '<span>搜索</span>'), {ok:() => openApp('search')}));
+  ['主页', '应用', '小组件'].forEach((t, i) => {
+    tabs.append(reg(L, TAB_IDS[i], mk('div', 'tab' + (i === S.tab ? ' sel' : ''), t), {
+      ok:() => { clearTimeout(tabT); switchTab(i); },
+      focus:() => { clearTimeout(tabT); tabT = setTimeout(() => switchTab(i), 320); }
+    }));
+  });
+  [['nav:ambient', 'ambient', () => openAmbient()], ['nav:qs', 'gear', () => openQS()]]
+    .forEach(([id, ic, fn]) => tools.append(reg(L, id, mk('div', 'tool', ICON[ic]), {ok:fn})));
+  tools.append(mk('div', 'tsep'), mk('div', 'twx', ICON.cloud + '<span>16°</span>'), mk('div', 'tclock', `<span data-clock>${nowHM()}</span>`));
+  bar.append(tabs, tools);
+  return {key:'top', ids:['nav:search', ...TAB_IDS, 'nav:ambient', 'nav:qs'], el:null, bar, enter:() => S.tab + 1};
+}
+function switchTab(i){
+  if (S.tab === i && layers[0].name === ['home', 'apps', 'widgets'][i]) return;
+  S.tab = i; renderPage(['home', 'apps', 'widgets'][i], {top:TAB_IDS[i]});
+}
+
+/* ---------- 页面 ---------- */
+function renderPage(name, o = {}){
+  clearTimeout(tabT);
+  while (layers.length > 1) layers.pop().el.remove();
+  layers.length = 0;
+  const pg = $('#pg'); pg.innerHTML = '';
+  if (['home', 'apps', 'widgets'].includes(name)) S.prevPage = name;
+  S.page = name;
+  tv.dataset.mode = 'hero';
+  const L = PAGES[name](o);
+  pg.append(L.el); layers.length = 0; layers.push(L);
+  if (o.mem) Object.assign(L.mem, o.mem);
+  if (o.top && focusId(L, o.top)) return;
+  if (o.focus && focusId(L, o.focus)) return;
+  if (o.row){ const r = L.rows.findIndex(x => x.key === o.row); if (r >= 0 && L.rows[r].ids.length){ setFocus(L, r, Math.min(L.mem[o.row] || 0, L.rows[r].ids.length - 1)); return; } }
+  setFocus(L, L.r, L.c);
+}
+const PAGES = {};
+
+/* ---------- 主页 ---------- */
+function homeChannels(){
+  if (!S.perm || !S.push) return [];
+  const vis = CHANNELS.filter(c => alive(c.app) && S.approvals[c.id] === 'approved');
+  return vis.filter(c => c.series).concat(vis.filter(c => !c.series));
+}
+const cwList = () => (S.perm && S.push) ? WATCH_NEXT.filter(w => alive(w.app) && !S.removedWN.has(w.id)) : [];
+const progKey = (ch, i) => ch.id + '#' + i;
+function heroList(){
+  const out = [];
+  for (const ch of homeChannels()){
+    if (out.length >= 5) break;
+    const i = ch.progs.findIndex((p, k) => !p.logo && !S.removedProgs.has(progKey(ch, k)));
+    if (i >= 0) out.push({kind:'content', app:ch.app, src:ch.name, p:ch.progs[i], key:progKey(ch, i)});
+  }
+  for (const w of cwList()){ if (out.length >= 5) break; out.push({kind:'content', app:w.app, src:'继续观看', p:w, key:w.id, wn:true}); }
+  if (!out.length) out.push({kind:'moment'});
+  return out;
+}
+const visibleApps = () => S.order.filter(id => alive(id) && !S.hidden.has(id)).map(appOf).filter(a => !a.folder || a.kids.some(alive));
+const findProg = key => { const [cid, i] = key.split('#'); const ch = CHANNELS.find(c => c.id === cid); return ch && {ch, p:ch.progs[+i], i:+i}; };
+
+function openApp(id){
+  const a = id === 'search' ? {id:'search', h:220} : appOf(id); if (!a) return;
+  if (id !== 'search') S.lastApp = id;
+  const el = mk('div', 'applaunch'), b = mk('div', 'ab');
+  b.innerHTML = id === 'search' ? `<div class="banner" style="background:${appBg(a)};justify-content:center">${ICON.search.replace(/20/g, '64')}</div>` : bannerHTML(a);
+  el.append(b);
+  const L = mkLayer('app', el, {back:closeTop}); L.rows = [{key:'x', ids:['app:x']}]; reg(L, 'app:x', b, {ok:() => {}});
+  pushLayer(L);
+}
+
+PAGES.home = () => {
+  const L = mkLayer('home', mk('div', 'layer'));
+  const top = buildTop(L); L.el.append(top.bar);
+  const hero = mk('div', 'hero'), credit = mk('div', 'credit'), rowsEl = mk('div', 'rows');
+  L.el.append(hero, credit, rowsEl);
+  const heroRow = {key:'hero', ids:[], enter:() => 0};
+  L.rows = [top, heroRow];
+  const HL = heroList(); if (S.heroIdx >= HL.length) S.heroIdx = 0;
+
+  function drawHero(){
+    const x = HL[S.heroIdx]; hero.innerHTML = '';
+    Object.keys(L.items).filter(k => k.startsWith('hero:')).forEach(k => delete L.items[k]);
+    const btns = mk('div', 'hbtns'); heroRow.ids = [];
+    const B = (id, cls, html, ok) => { btns.append(reg(L, id, mk('div', 'btn' + cls, html), {ok})); heroRow.ids.push(id); };
+    if (x.kind === 'moment'){
+      hero.innerHTML = `<div class="moment-clock"><span data-clock>${nowHM()}</span></div><div class="hmeta">${DATE_LINE}</div><div class="hdesc"></div>`;
+      if (alive(S.lastApp)) B('hero:open', ' pri', ICON.open + `打开「${appOf(S.lastApp).name}」`, () => openApp(S.lastApp));
+      B('hero:ambient', alive(S.lastApp) ? '' : ' pri', ICON.ambient.replace(/20/g, '16') + '环境模式', () => openAmbient());
+      credit.textContent = MOMENT.credit; credit.style.display = '';
+      setBackdrop(scene(MOMENT.kind, MOMENT.h, MOMENT.seed)); setHue(MOMENT.h, 0);
+    } else {
+      const a = appOf(x.app), p = x.p, inWL = S.watchlist.has(x.key);
+      hero.innerHTML = `<div class="hsrc">${appDot(a)}<span>${a.name} · ${x.src}</span></div><div class="htitle">${p.t}</div><div class="hmeta">${p.meta || ''}</div><div class="hdesc">${p.d || ''}</div>`;
+      B('hero:play', ' pri', ICON.play + (x.wn ? '继续播放' : '播放'), () => openApp(x.app));
+      B('hero:watchlist', '', (inWL ? ICON.check : ICON.plus) + (inWL ? '已在片单' : '片单'), () => {
+        S.watchlist.has(x.key) ? S.watchlist.delete(x.key) : S.watchlist.add(x.key);
+        toast(S.watchlist.has(x.key) ? '已加入片单' : '已从片单移除');
+        rebuild('hero:watchlist');
+      });
+      B('hero:details', '', ICON.info + '详情', () => openApp(x.app));
+      credit.style.display = 'none';
+      setBackdrop(scene(p.kind, p.h, p.seed)); setHue(p.h, 0);
+    }
+    hero.append(btns);
+    if (HL.length > 1){ const d = mk('div', 'dots'); HL.forEach((_, i) => d.append(mk('div', 'dot' + (i === S.heroIdx ? ' on' : '')))); hero.append(d); }
+  }
+  drawHero();
+
+  /* 内容行 */
+  const rows = [];
+  function addRow(key, title, items, cardTop = 32, capH = 50){
+    if (!items.length) return;
+    const el = mk('div', 'row'), track = mk('div', 'track');
+    if (title != null){ el.append(mk('div', 'rtitle', title)); } else track.style.top = '0';
+    el.append(track); rowsEl.append(el);
+    const row = {key, ids:[], el, track, cardTop, capH, height:cardTop + Math.max(...items.map(i => i.hgt))};
+    items.forEach(i => { const fs = i.fs || 1.2; i.node.style.setProperty('--fs', fs); i.node.style.setProperty('--fm', Math.round(parseFloat(i.node.style.width) * (fs - 1)) + 'px'); track.append(reg(L, i.id, i.node, i.hd)); row.ids.push(i.id); });
+    rows.push(row); L.rows.push(row);
+  }
+  const card = (w, hh, inner, cls = '') => { const n = mk('div', 'card' + cls, inner); n.style.width = w + 'px'; n.style.height = hh + 'px'; return n; };
+  const infoOf = (a, src, p) => ({a, src, t:p.t, meta:p.meta || '', d:p.d || '', bg:scene(p.kind, p.h, p.seed), h:p.h});
+  const capOf = (a, t, meta) => `<div class="cap"><b>${t}</b>${meta ? `<div>${meta}</div>` : ''}<div class="src">${appDot(a)}${a.name}</div></div>`;
+
+  // 你的应用
+  addRow('apps', '你的应用', visibleApps().slice(0, 10).map(a => ({
+    id:a.folder ? a.id : 'app:' + a.id, hgt:63, fs:1.28,
+    node:card(112, 63, bannerHTML(a) + `<div class="cap" style="left:0;right:0;text-align:center;font-size:9px;color:var(--on)">${a.name}</div>`),
+    hd:{ok:() => a.folder ? openFolder(a) : openApp(a.id), menu:() => appMenu(L, a)}
+  })), 32, 22);
+  // 继续观看
+  addRow('cw', '继续观看', cwList().map(w => {
+    const a = appOf(w.app);
+    return {id:w.id, hgt:115, node:card(204, 115, `<div class="art" style="background-image:${scene(w.kind, w.h, w.seed)}"></div><div class="ctitle">${w.t}</div><div class="prog"><b style="width:${w.p * 100}%"></b></div>` + capOf(a, w.t, w.cap), ' wn'),
+      hd:{ok:() => openApp(w.app), menu:() => menu(L, [['移除', () => { S.removedWN.add(w.id); rebuild(); }]]), info:infoOf(a, '继续观看', w)}};
+  }));
+  // 片单
+  addRow('wl', '片单', [...S.watchlist].map(k => {
+    const f = k.startsWith('wn:') ? {p:WATCH_NEXT.find(w => w.id === k), ch:null} : findProg(k);
+    if (!f || !f.p) return null;
+    const app = f.ch ? f.ch.app : f.p.app; if (!alive(app) || !S.perm || !S.push) return null;
+    return {id:'wl:' + k, hgt:115, node:card(204, 115, `<div class="art" style="background-image:${scene(f.p.kind, f.p.h, f.p.seed)}"></div><div class="ctitle">${f.p.t}</div>` + capOf(appOf(app), f.p.t, f.p.meta)),
+      hd:{ok:() => openApp(app), menu:() => menu(L, [['移除', () => { S.watchlist.delete(k); toast('已从片单移除'); rebuild(); }]]), info:infoOf(appOf(app), '片单', f.p)}};
+  }).filter(Boolean));
+  // 频道
+  homeChannels().forEach(ch => {
+    const a = appOf(ch.app), hh = ch.ratio < 1 ? 144 : 115, w = Math.round(hh * ch.ratio);
+    addRow('row:ch:' + ch.id, `${appDot(a)}${ch.name}<span class="m">${a.name}</span>`, ch.progs.map((p, i) => {
+      const k = progKey(ch, i); if (S.removedProgs.has(k)) return null;
+      const inner = p.logo
+        ? `<div class="art" style="background:${appBg({h:p.h, id:''})}"></div><div class="logo">${p.t}</div><span class="live">直播</span>`
+        : `<div class="art" style="background-image:${scene(p.kind, p.h, p.seed)}"></div><div class="ctitle">${p.t}</div>`;
+      return {id:'prog:' + k, hgt:hh, node:card(w, hh, inner + capOf(a, p.t, p.meta || (p.logo ? ch.name : ''))),
+        hd:{ok:() => openApp(ch.app), info:infoOf(a, ch.name, p),
+          menu:() => menu(L, [['移除', () => { S.removedProgs.add(k); rebuild(); }], ['管理频道', () => renderPage('channels', {focus:'ch:' + ch.id})]])}};
+    }).filter(Boolean));
+  });
+  // 小组件速览
+  addRow('wq', '小组件', S.widgets.filter(w => S.homeWidgets.has(w.id) && (w.builtin || alive(w.app))).slice(0, 4).map(w => ({
+    id:'wq:' + w.id, hgt:w.h, fs:1.06, node:card(w.w, w.h, widgetHTML(w)),
+    hd:{ok:() => { S.tab = 2; renderPage('widgets', {focus:w.id}); }, menu:() => menu(L, [['移出主页速览', () => { S.homeWidgets.delete(w.id); rebuild(); }]])}
+  })), 32, 0);
+  // 管理频道
+  addRow('manage', null, [{id:'manage_channels', hgt:32, fs:1, node:mk('div', 'pillbtn', '管理频道'), hd:{ok:() => renderPage('channels')}}], 0, 0);
+
+  function layout(){
+    const row = L.rows[L.r], fi = rows.indexOf(row), browse = fi > 0, GAP = 34;
+    tv.dataset.mode = browse ? 'browse' : 'hero';
+    tv.dataset.hf = (row.key === 'hero' || row.key === 'top') ? '1' : '0';
+    const H = r => r.height + (r === row ? r.capH : 0);
+    const first = !L.laid;
+    if (first) rows.forEach(r => { r.el.style.transition = 'none'; r.track.style.transition = 'none'; });
+    if (!browse){ let y = 322; rows.forEach(r => { r.y = y; y += H(r) + GAP; }); }
+    else {
+      rows[fi].y = 156 - rows[fi].cardTop;
+      for (let i = fi - 1; i >= 0; i--) rows[i].y = rows[i + 1].y - H(rows[i]) - GAP;
+      for (let i = fi + 1; i < rows.length; i++) rows[i].y = rows[i - 1].y + H(rows[i - 1]) + GAP;
+    }
+    rows.forEach((r, i) => {
+      r.el.style.transform = `translateY(${r.y}px)`; r.el.classList.toggle('gone', browse && i < fi - 1);
+      const c = r === row ? L.c : (L.mem[r.key] || 0), id = r.ids[Math.min(c, r.ids.length - 1)];
+      if (id) r.track.style.transform = `translateX(${-L.items[id].el.offsetLeft}px)`;
+    });
+    if (first){ void tv.offsetWidth; rows.forEach(r => { r.el.style.transition = ''; r.track.style.transition = ''; }); L.laid = true; }
+  }
+  L.onFocus = (it, row) => {
+    layout();
+    if (row.key === 'hero' || row.key === 'top' || row.key === 'apps'){
+      const x = HL[S.heroIdx];
+      if (x.kind === 'moment'){ setBackdrop(scene(MOMENT.kind, MOMENT.h, MOMENT.seed), 0); setHue(MOMENT.h); }
+      else { setBackdrop(scene(x.p.kind, x.p.h, x.p.seed), 0); setHue(x.p.h); }
+    } else if (it.info){ setBackdrop(it.info.bg, 260); setHue(it.info.h); }
+  };
+  L.edge = d => {
+    if (L.rows[L.r] !== heroRow || HL.length < 2) return false;
+    if (d === 'left' && S.heroIdx > 0){ S.heroIdx--; drawHero(); setFocus(L, 1, heroRow.ids.length - 1); return true; }
+    if (d === 'right' && S.heroIdx < HL.length - 1){ S.heroIdx++; drawHero(); setFocus(L, 1, 0); return true; }
+    return false;
+  };
+  L.back = () => {
+    const k = L.rows[L.r].key;
+    if (k === 'top') return invalid();
+    if (k === 'hero') return focusId(L, TAB_IDS[S.tab]);
+    setFocus(L, 1, 0);
+  };
+  L.advance = () => { if (HL.length < 2 || L.rows[L.r] !== heroRow) return; const c = L.c; S.heroIdx = (S.heroIdx + 1) % HL.length; drawHero(); setFocus(L, 1, Math.min(c, heroRow.ids.length - 1)); };
+  L.r = 1; L.c = 0;
+  return L;
+};
+function rebuild(focus){
+  const L = layers[0], it = cur(L), id = focus || (it && it.id);
+  renderPage(S.page, {focus:id, mem:Object.assign({}, L.mem), row:L.rows[L.r] && L.rows[L.r].key});
+}
+function widgetHTML(w){
+  if (w.id === 'widget:builtin:clock') return `<div class="wcard"><div class="wclock"><span data-clock>${nowHM()}</span></div><div class="wsmall">${DATE_LINE}</div></div>`;
+  if (w.id === 'widget:builtin:weather') return `<div class="wcard"><div class="wclock">多云 16°</div><div class="wsmall">16° / 9°</div></div>`;
+  const a = appOf(w.app);
+  return `<div class="wstub" style="background:${appBg(a)}"><b>${w.title}</b><small>${w.sub}</small><div class="bar"><u style="width:${w.pct}%"></u></div></div>`;
+}
+
+/* ---------- 浮层 ---------- */
+function relRect(n){ const t = tv.getBoundingClientRect(), r = n.getBoundingClientRect(), s = t.width / 960; return {x:(r.left - t.left) / s, y:(r.top - t.top) / s, w:r.width / s, h:r.height / s}; }
+function overlay(name, inner, o = {}){
+  const wrap = mk('div', 'layer'); wrap.style.zIndex = 40;
+  if (!o.noScrim) wrap.append(mk('div', 'scrimov'));
+  wrap.append(inner);
+  return mkLayer(name, wrap, Object.assign({back:closeTop}, o));
+}
+function optList(L, box, opts){
+  opts.forEach(o => {
+    if (o.head){ box.append(mk('div', 'oh', o.head)); return; }
+    const n = mk('div', 'opt' + (o.pri ? ' pri' : ''), (o.icon ? `<i class="oi" style="background:${o.icon}"></i>` : '') + `<span>${o.t}</span>` + (o.m ? `<span class="om">${o.m}</span>` : ''));
+    box.append(reg(L, o.id, n, {ok:o.ok}));
+    L.rows.push({key:o.id, ids:[o.id]});
+  });
+}
+function menu(P, opts){
+  const it = cur(P), box = mk('div', 'menu'), L = overlay('menu', box);
+  optList(L, box, opts.map(([t, fn], i) => ({id:'menu:' + i, t, ok:() => { closeTop(); fn(); }})));
+  const r = relRect(it.el);
+  box.style.left = Math.min(Math.max(16, r.x), 960 - 236) + 'px';
+  const hh = opts.length * 44 + 16;
+  box.style.top = (r.y + r.h + 14 + hh > 524 ? Math.max(16, r.y - hh - 14) : r.y + r.h + 14) + 'px';
+  pushLayer(L);
+}
+function sheet(name, title, sub, opts, focus){
+  const box = mk('div', 'sheet', `<h3>${title}</h3>` + (sub ? `<p class="sub">${sub}</p>` : '')), L = overlay(name, box);
+  optList(L, box, opts); pushLayer(L, focus); return L;
+}
+function appMenu(P, a){
+  const o = [['移动', () => startMove(a)]];
+  if (!a.folder){
+    o.push(['隐藏', () => { S.hidden.add(a.id); rebuild(); }]);
+    if (!a.system) o.push(['卸载', () => sysDialog({title:'要卸载此应用吗？', body:a.name, buttons:[['取消', closeTop], ['确定', () => { closeTop(); uninstall(a.id); }]], focus:0})]);
+  }
+  menu(P, o);
+}
+function uninstall(id){
+  S.uninstalled.add(id); S.order = S.order.filter(x => x !== id);
+  S.widgets = S.widgets.filter(w => w.builtin || w.app !== id);
+  if (S.lastApp === id) S.lastApp = 'mybv';
+  rebuild();
+}
+function startMove(a){
+  S.moving = a.folder ? a.id : 'app:' + a.id;
+  const it = cur(layers[0]); if (it) it.el.classList.add('moving');
+}
+function moveKey(k){
+  const L = layers[0], it = cur(L);
+  if (k === 'left' || k === 'right'){
+    const vis = visibleApps().map(a => a.id), id = S.moving.replace(/^app:/, ''), i = vis.indexOf(id), j = i + (k === 'left' ? -1 : 1);
+    if (j < 0 || j >= vis.length || (S.page === 'home' && j >= 10)) return invalid();
+    const oi = S.order.indexOf(id), oj = S.order.indexOf(vis[j]);
+    [S.order[oi], S.order[oj]] = [S.order[oj], S.order[oi]];
+    const keep = S.moving; rebuild(keep); const n = cur(layers[0]); if (n) n.el.classList.add('moving');
+    return;
+  }
+  if (['ok', 'back', 'home', 'up', 'down', 'menu'].includes(k)){ S.moving = null; if (it) it.el.classList.remove('moving'); if (k === 'home') goHome(); }
+}
+function openFolder(a){
+  const box = mk('div', 'fold', `<h3>${a.name}</h3>`), fg = mk('div', 'fg'), L = overlay('folder', box);
+  box.append(fg); const row = {key:'f', ids:[]};
+  a.kids.filter(alive).forEach(id => {
+    const k = appOf(id);
+    fg.append(reg(L, 'app:' + id, mk('div', 'gitem', bannerHTML(k) + `<div class="cap">${k.name}</div>`), {ok:() => { closeTop(); openApp(id); },
+      menu:() => menu(L, [['移出文件夹', () => { closeTop(); a.kids = a.kids.filter(x => x !== id); S.order.push(id); rebuild(); }]])}));
+    row.ids.push('app:' + id);
+  });
+  L.rows = [row]; pushLayer(L);
+}
+function openAmbient(){
+  const el = mk('div', 'ambient', `<div class="ac"><b><span data-clock>${nowHM()}</span></b><span>${DATE_LINE}</span></div><div class="credit" style="top:auto;bottom:24px;z-index:1">${MOMENT.credit}</div>`);
+  el.style.backgroundImage = scene('aurora', 160, 7);
+  const L = mkLayer('ambient', el, {onKey:() => { closeTop(); return true; }});
+  L.rows = [{key:'a', ids:['ambient:info']}]; reg(L, 'ambient:info', el, {});
+  pushLayer(L);
+}
+function openQS(){
+  const box = mk('div', 'qs', `<div class="qh">12月5日 周六</div>`), grid = mk('div', 'qgrid'), L = overlay('qs', box);
+  box.append(grid);
+  const T = (id, icon, t, on, ok) => reg(L, id, mk('div', 'qt' + (on ? ' on' : ''), `<i>${ICON[icon]}</i><span>${t}</span>`), {ok});
+  const tiles = [
+    T('qs:bt', 'bt', '蓝牙', S.bt, function(){ S.bt = !S.bt; this.el.classList.toggle('on', S.bt); }),
+    T('qs:dnd', 'dnd', '勿扰', S.dnd, function(){ S.dnd = !S.dnd; this.el.classList.toggle('on', S.dnd); }),
+    T('qs:saver', 'saver', '屏保', false, () => { closeTop(); openAmbient(); }),
+    T('qs:settings', 'gear', '桌面设置', false, () => { closeTop(); openDesk(); })
+  ];
+  tiles.forEach(n => grid.append(n));
+  const ids = tiles.map(n => n.dataset.id);
+  Object.values(L.items).forEach(it => { it.ok = it.ok.bind(it); });
+  L.rows = [{key:'q0', ids:ids.slice(0, 2), mem:false}, {key:'q1', ids:ids.slice(2), mem:false}];
+  pushLayer(L);
+}
+function openDesk(focus){
+  sheet('desk', '桌面设置', '', [
+    {id:'desk:hidden', t:'已隐藏的应用', m:String(S.hidden.size), ok:() => S.hidden.size ? openHidden() : invalid()},
+    {id:'desk:auth', t:'小组件授权', m:S.bound ? '已授予' : '未授权', ok:() => S.bound ? invalid() : (closeOverlays(), renderPage('local_auth'))},
+    {id:'desk:channels', t:'管理频道', ok:() => renderPage('channels')}
+  ], focus);
+}
+function openHidden(){
+  sheet('hidden', '已隐藏的应用', '', [...S.hidden].map(id => ({id:'hidden:app:' + id, t:appOf(id).name, icon:appBg(appOf(id)), m:'恢复',
+    ok:() => { S.hidden.delete(id); closeTop(); closeTop(); rebuild(); openDesk('desk:hidden'); if (S.hidden.size) openHidden(); }})));
+}
+
+/* ---------- 应用页 ---------- */
+PAGES.apps = () => {
+  const L = mkLayer('apps', mk('div', 'layer')), top = buildTop(L);
+  L.el.append(top.bar); L.rows = [top];
+  const t = mk('div', 'ptitle', '你的应用'); t.style.top = '92px'; t.style.transition = 'opacity .3s';
+  const grid = mk('div', 'layer'); grid.style.transition = 'transform .45s cubic-bezier(.2,0,0,1)';
+  L.el.append(t, grid);
+  const apps = visibleApps(), COLS = 6;
+  for (let r = 0; r * COLS < apps.length; r++){
+    const row = {key:'g' + r, ids:[], mem:false};
+    apps.slice(r * COLS, r * COLS + COLS).forEach((a, c) => {
+      const id = a.folder ? a.id : 'app:' + a.id, n = mk('div', 'gitem', bannerHTML(a) + `<div class="cap">${a.name}</div>`);
+      n.style.cssText = `left:${54 + c * 144}px;top:${122 + r * 114}px;width:132px;height:74px;--bs:1.15`;
+      grid.append(reg(L, id, n, {ok:() => a.folder ? openFolder(a) : openApp(a.id), menu:() => appMenu(L, a)}));
+      row.ids.push(id);
+    });
+    L.rows.push(row);
+  }
+  L.onFocus = () => {
+    const off = Math.max(0, L.r - 3) * 114;
+    grid.style.transform = `translateY(${-off}px)`; tv.dataset.mode = off ? 'browse' : 'hero'; t.style.opacity = off ? 0 : 1;
+  };
+  L.back = () => L.r === 0 ? (S.tab = 0, renderPage('home', {top:TAB_IDS[0]})) : focusId(L, TAB_IDS[1]);
+  setBackdrop('', 0);
+  L.r = 1; L.c = 0;
+  return L;
+};
+
+/* ---------- 小组件页 ---------- */
+const WIDGET_STUB = {
+  mydv:{title:'雪线之上', sub:'第 3 集 · 剩 12 分钟', pct:55},
+  cloud:{title:'夜航', sub:'云听音乐', pct:40},
+  album:{title:'家庭相册', sub:'128', pct:0},
+  weather:{title:'多云 16°', sub:'16° / 9°', pct:30}
+};
+function addWidget(w){
+  const inst = w.builtin ? Object.assign({}, w) : Object.assign({id:'widget:' + w.app + ':' + Date.now().toString(36), app:w.app, name:w.name, w:w.w, h:w.h}, WIDGET_STUB[w.app]);
+  S.widgets.push(inst);
+  if (S.homeWidgets.size < 4) S.homeWidgets.add(inst.id);
+  S.pickedWidget = null; S.tab = 2;
+  renderPage('widgets', {focus:inst.id});
+  toast(`正在添加「${inst.name}」…`);
+}
+function pickWidget(w){
+  if (w.builtin || S.bound) return addWidget(w);
+  S.pickedWidget = w;
+  if (S.auth === 'sys') return sysDialog({title:'要允许“myLauncher”创建微件并访问其数据吗？', chk:'始终允许“myLauncher”创建微件并访问其数据', focus:1,
+    buttons:[['取消', closeTop], ['创建', function(){ if (this.chk) setAuth('done'); closeOverlays(); addWidget(w); }]]});
+  authSheet();
+}
+function authSheet(){
+  sheet('auth', '小组件授权', '这台电视没有提供小组件授权界面，需要授权一次，以后添加不再询问。', [
+    {id:'picker:auth:local', t:'在本机授权', pri:true, ok:() => renderPage('local_auth')},
+    {id:'picker:auth:other', t:'其他方式', ok:() => { closeTop(); otherSheet(); }}
+  ], 'picker:auth:local');
+}
+function otherSheet(){
+  sheet('other', '其他方式', '', [
+    {id:'auth:shizuku', t:'通过 Shizuku 授权', icon:appBg(appOf('shizuku')), ok:() => openApp('shizuku')},
+    {id:'auth:adb', t:'用电脑授权', ok:() => pcSheet()}
+  ]);
+}
+function pcSheet(){
+  const L = sheet('pc', '用电脑授权', '在电视的开发者选项中打开网络调试，然后在电脑上运行：', [
+    {id:'auth:adb:done', t:'已运行，继续', pri:true, ok:() => { if (!S.bound) return invalid(); const w = S.pickedWidget; closeOverlays(); w ? addWidget(w) : renderPage('widgets'); }},
+    {id:'auth:adb:cancel', t:'取消', ok:closeTop}
+  ]);
+  L.el.querySelector('.sub').after(mk('div', 'cmd', 'adb shell appwidget grantbind --package com.github.mytv.launcher --user current'));
+}
+function openPicker(){
+  const have = new Set(S.widgets.map(w => w.id)), opts = [];
+  BUILTIN_WIDGETS.filter(w => !have.has(w.id)).forEach(w => opts.push({id:'picker:' + w.id, t:w.name, icon:'hsl(220 30% 40%)', ok:() => { closeTop(); pickWidget(w); }}));
+  APPS.filter(a => a.widget && alive(a.id)).forEach(a => opts.push({id:'picker:' + a.id, t:a.widget.name, icon:appBg(a), ok:() => { closeTop(); pickWidget(Object.assign({app:a.id}, a.widget)); }}));
+  sheet('picker', '添加小组件', '', opts);
+}
+PAGES.widgets = () => {
+  const L = mkLayer('widgets', mk('div', 'layer')), top = buildTop(L);
+  L.el.append(top.bar); L.rows = [top];
+  const grid = mk('div', 'layer'); grid.style.transition = 'transform .45s cubic-bezier(.2,0,0,1)'; L.el.append(grid);
+  const list = S.widgets.filter(w => w.builtin || alive(w.app)).map(w => ({w, id:w.id, ww:w.w, hh:w.h}));
+  list.push({id:'widget:add', ww:220, hh:144});
+  let x = 54, y = 100, row = {key:'w0', ids:[], mem:false}, rows = [row];
+  list.forEach(it => {
+    if (x + it.ww > 906){ x = 54; y += 144 + 44; row = {key:'w' + rows.length, ids:[], mem:false}; rows.push(row); }
+    const n = mk('div', 'gitem', it.w ? widgetHTML(it.w) + `<div class="cap">${it.w.name}</div>` : '<div class="addtile">添加小组件</div>');
+    n.style.cssText = `left:${x}px;top:${y}px;width:${it.ww}px;height:${it.hh}px;--fs:1.06`;
+    const w = it.w;
+    grid.append(reg(L, it.id, n, w ? {
+      ok:() => w.builtin ? openAmbient() : openApp(w.app),
+      menu:() => menu(L, [[S.homeWidgets.has(w.id) ? '移出主页速览' : '加入主页速览', () => { S.homeWidgets.has(w.id) ? S.homeWidgets.delete(w.id) : (S.homeWidgets.size < 4 ? S.homeWidgets.add(w.id) : invalid()); rebuild(); }],
+        ['移除', () => { S.widgets = S.widgets.filter(z => z !== w); S.homeWidgets.delete(w.id); rebuild(); }]])
+    } : {ok:openPicker}));
+    row.ids.push(it.id); x += it.ww + 20;
+  });
+  L.rows.push(...rows);
+  L.onFocus = () => { const off = Math.max(0, L.r - 2) * 188; grid.style.transform = `translateY(${-off}px)`; tv.dataset.mode = off ? 'browse' : 'hero'; };
+  L.back = () => L.r === 0 ? (S.tab = 0, renderPage('home', {top:TAB_IDS[0]})) : focusId(L, TAB_IDS[2]);
+  setBackdrop('', 0);
+  L.r = 1; L.c = 0;
+  return L;
+};
+
+/* ---------- 管理频道 ---------- */
+PAGES.channels = () => {
+  const L = mkLayer('channels', mk('div', 'layer'));
+  const t = mk('div', 'ptitle', '管理频道'); t.style.top = '40px'; L.el.append(t);
+  const win = mk('div'), list = mk('div', 'chlist'), prev = mk('div', 'chprev');
+  win.style.cssText = 'position:absolute;left:38px;top:84px;width:544px;bottom:0;overflow:hidden;-webkit-mask-image:linear-gradient(180deg,transparent 0,#000 14px);mask-image:linear-gradient(180deg,transparent 0,#000 14px)';
+  list.style.left = '10px'; list.style.top = '12px';
+  win.append(list); L.el.append(win, prev);
+  const perm = mk('div', 'chperm' + (S.perm ? ' ok' : ''), `<span>频道与节目：${S.perm ? '已授予' : '未授予'}</span>`);
+  list.append(perm);
+  if (!S.perm){
+    perm.append(reg(L, 'channels:perm', mk('div', 'btn pri', '允许'), {ok:() => sysDialog({title:'要允许“myLauncher”读取电视频道与节目信息吗？', focus:1,
+      buttons:[['不允许', closeTop], ['允许', () => { closeTop(); setPerm(true); renderPage('channels'); }]]})}));
+    L.rows.push({key:'perm', ids:['channels:perm']});
+  }
+  if (S.perm && S.push){
+    const byApp = [];
+    CHANNELS.filter(c => alive(c.app)).forEach(c => { let g = byApp.find(x => x.app === c.app); if (!g) byApp.push(g = {app:c.app, chs:[]}); g.chs.push(c); });
+    byApp.sort((a, b) => !!appOf(b.app).series - !!appOf(a.app).series);
+    byApp.forEach(g => {
+      const a = appOf(g.app); list.append(mk('div', 'chgrp', `${appDot(a)}${a.name}`));
+      g.chs.forEach(c => {
+        const st = S.approvals[c.id], n = mk('div', 'chrow', `<span>${c.name}</span>` + (st === 'pending' ? '<span class="pend">待处理</span>' : '') + `<span class="tg${st === 'approved' ? ' on' : ''}">${st === 'approved' ? '显示' : '不显示'}</span>`);
+        list.append(reg(L, 'ch:' + c.id, n, {ch:c, ok:() => { S.approvals[c.id] = st === 'approved' ? 'hidden' : 'approved'; (S.reasons = S.reasons || {})[c.id] = 'user'; rebuild('ch:' + c.id); }}));
+        L.rows.push({key:c.id, ids:['ch:' + c.id]});
+      });
+    });
+  }
+  L.onFocus = it => {
+    const off = Math.max(0, it.el.offsetTop - 300); list.style.transform = `translateY(${-off}px)`;
+    const c = it.ch; prev.innerHTML = ''; if (!c) return;
+    const a = appOf(c.app), wide = c.ratio > 1, n = wide ? 2 : 3, w = wide ? 312 : 96, hh = Math.round(w / c.ratio);
+    const pt = mk('div', 'rtitle', `${appDot(a)}${c.name}<span class="m">${a.name}</span>`); pt.style.left = '0'; prev.append(pt);
+    const box = mk('div'); box.style.cssText = `position:absolute;top:30px;display:flex;flex-wrap:wrap;gap:10px;width:312px`;
+    c.progs.slice(0, n).forEach(p => {
+      const v = mk('div', 'pv', p.logo ? `<div class="logo">${p.t}</div><span class="live">直播</span>` : '');
+      v.style.cssText = `width:${w}px;height:${hh}px;margin:0;background:${p.logo ? appBg({h:p.h, id:''}) : scene(p.kind, p.h, p.seed)};background-size:cover`;
+      box.append(v);
+    });
+    prev.append(box); setHue(a.h);
+  };
+  L.back = () => renderPage(S.prevPage, {focus:S.prevPage === 'home' ? 'manage_channels' : undefined});
+  setBackdrop('', 0);
+  L.r = 0; L.c = 0;
+  return L;
+};
+
+/* ---------- 系统界面示意（不属于本桌面） ---------- */
+function sysDialog(o){
+  const box = mk('div', 'sysdlg', `<h4>${o.title}</h4>` + (o.body ? `<p>${o.body}</p>` : '') + (o.extra || ''));
+  const L = overlay('sysdlg', box, {back:closeTop});
+  if (o.chk){
+    const c = mk('div', 'chk', `<span></span>${o.chk}`); box.append(c);
+    reg(L, 'sys:chk', c, {ok:() => { L.chk = !L.chk; c.classList.toggle('on', L.chk); }});
+    L.rows.push({key:'chk', ids:['sys:chk']});
+  }
+  const bt = mk('div', 'bt'), row = {key:'bt', ids:[]};
+  o.buttons.forEach(([t, fn], i) => { bt.append(reg(L, 'sys:b' + i, mk('div', 'sb', t), {ok:() => fn.call(L)})); row.ids.push('sys:b' + i); });
+  box.append(bt); L.rows.push(row);
+  L.r = L.rows.length - 1; L.c = o.focus || 0;
+  pushLayer(L); return L;
+}
+function openSys(which){
+  const box = mk('div', 'sys'), L = overlay('sys', box, {noScrim:true});
+  const draw = () => {
+    box.innerHTML = ''; L.rows = []; L.items = {};
+    const item = (t, sub, id, ok, sw) => {
+      const n = mk('div', 'si', sw != null ? `<div class="row2"><span>${t}</span><span class="ssw${sw ? ' on' : ''}"></span></div>` : `<span>${t}</span>` + (sub ? `<small>${sub}</small>` : ''));
+      box.append(id ? reg(L, id, n, {ok}) : n); if (id) L.rows.push({key:id, ids:[id]});
+    };
+    if (which === 'about'){
+      box.append(mk('div', 'sh', '关于'));
+      item('设备名称', 'Android TV'); item('型号', 'Android TV');
+      item('Android TV 操作系统版本', '14');
+      item('版本号', 'UTT3.240625.001', 'sys:build', () => {
+        if (S.sysDev) return toast('您已处于开发者模式，无需进行此操作。', true);
+        S.taps++;
+        if (S.taps >= 7){ S.sysDev = true; toast('您现在处于开发者模式！', true); readout(); }
+        else if (S.taps >= 3) toast(`您只需再执行 ${7 - S.taps} 步操作即可进入开发者模式。`, true);
+      });
+    } else {
+      box.append(mk('div', 'sh', '开发者选项'));
+      item('开发者选项', '', null, null, true);
+      item('USB 调试', '', 'sys:adb', () => {
+        if (S.sysAdb){ S.sysAdb = false; draw(); focusId(L, 'sys:adb'); return; }
+        sysDialog({title:'允许 USB 调试？', body:'USB 调试仅适用于开发用途。该功能可用于在您的计算机和设备之间复制数据、在您的设备上安装应用（事先不发通知）以及读取日志数据。', focus:1,
+          buttons:[['取消', closeTop], ['确定', () => { closeTop(); S.sysAdb = true; draw(); focusId(L, 'sys:adb'); readout(); }]]});
+      }, S.sysAdb);
+      item('保持唤醒状态', '', null, null, false);
+    }
+  };
+  draw(); pushLayer(L);
+}
+
+/* ---------- 本机授权 ---------- */
+const FP = '3A:5F:0C:91:7E:22:B4:D8:61:AF:13:9C:E0:47:5B:2D';
+let laT = 0;
+function laStart(){
+  if (!S.sysDev || !S.sysAdb || S.la !== 'idle') return;
+  S.la = 'connecting'; S.key = true; redrawLA();
+  clearTimeout(laT);
+  laT = setTimeout(() => {
+    if (S.page !== 'local_auth') return;
+    if (S.auth === 'wifi'){ S.la = 'failed'; redrawLA(); return; }
+    S.la = 'waiting'; redrawLA();
+    sysDialog({title:'允许 USB 调试吗？', body:'这台计算机的 RSA 密钥指纹如下：', extra:`<p class="fpx">${FP}</p>`, chk:'一律允许使用这台计算机进行调试', focus:1,
+      buttons:[['取消', () => { closeTop(); S.la = 'denied'; redrawLA(); }], ['允许', () => {
+        closeTop(); S.la = 'granting'; redrawLA();
+        laT = setTimeout(() => { S.la = 'done'; setAuth('done'); if (!S.perm && hasTvProvider) setPerm(true); redrawLA(); }, 900);
+      }]]});
+  }, 800);
+}
+const hasTvProvider = true;
+function redrawLA(){ if (S.page === 'local_auth' && layers[0].draw) layers[0].draw(); readout(); }
+function laFinish(){
+  if (S.restoreAdb && !S.adbWas) S.sysAdb = false;
+  S.key = false; S.la = 'idle';
+  const w = S.pickedWidget;
+  if (w) addWidget(w); else { S.tab = 2; renderPage('widgets'); }
+}
+PAGES.local_auth = () => {
+  const L = mkLayer('local_auth', mk('div', 'layer'));
+  if (S.la === 'idle') S.adbWas = S.sysAdb;
+  const left = mk('div', 'authL'), right = mk('div', 'authR'); L.el.append(left, right);
+  const ck = on => on ? `<span style="color:var(--pri)">${ICON.check}</span>` : '';
+  L.draw = () => {
+    const keep = cur(L) && cur(L).id, done = S.la === 'done';
+    L.items = {}; L.rows = [];
+    left.innerHTML = `<h1>小组件授权</h1>` +
+      `<p style="display:flex;gap:8px;align-items:center">${ck(done) || '<span style="width:16px"></span>'}添加第三方小组件</p>` +
+      (S.perm && !S.permByLA ? '' : `<p style="display:flex;gap:8px;align-items:center">${ck(done) || '<span style="width:16px"></span>'}读取频道与节目</p>`) +
+      (S.key && !done ? `<div class="fp">密钥指纹 ${FP}</div>` : '');
+    right.innerHTML = '';
+    const step = (n, title, sub, isDone, active, actions) => {
+      const s = mk('div', 'step' + (isDone ? ' done' : '') + (active ? ' active' : ''), `<div class="sn">${isDone ? ICON.check.replace(/16/g, '14') : n}</div><div><div class="sl">${title}</div>${sub ? `<div class="ss">${sub}</div>` : ''}</div>`);
+      const sx = mk('div', 'sx'); s.append(sx); right.append(s);
+      const row = {key:'s' + n, ids:[]};
+      actions.forEach(a => { if (typeof a === 'string'){ sx.append(mk('div', '', a)); return; } sx.append(reg(L, a.id, mk('div', 'btn' + (a.pri ? ' pri' : ''), a.t), {ok:a.ok})); row.ids.push(a.id); });
+      if (row.ids.length) L.rows.push(row);
+    };
+    step(1, '开发者选项', S.sysDev ? '' : '连按 7 次「版本号」', S.sysDev, !S.sysDev,
+      S.sysDev ? [] : [{id:'local_auth:dev', t:'去设置', pri:true, ok:() => openSys('about')}]);
+    step(2, 'USB 调试', '', S.sysAdb || done, S.sysDev && !S.sysAdb && !done,
+      S.sysAdb || done || !S.sysDev ? [] : [{id:'local_auth:adb', t:'去设置', pri:true, ok:() => openSys('dev')}]);
+    const la = S.la, a3 = [];
+    if (la === 'connecting' || la === 'granting') a3.push('<div class="spin"></div>');
+    if (la === 'waiting') a3.push('<div class="spin"></div>', '<span class="state">等待中</span>');
+    if (la === 'failed' || la === 'denied') a3.push({id:'local_auth:retry', t:'重试', pri:true, ok:() => { S.la = 'idle'; laStart(); }});
+    step(3, '允许调试', la === 'failed' ? '无法连接本机调试端口' : '', done, ['connecting', 'waiting', 'granting', 'failed', 'denied'].includes(la), a3);
+    if (!S.adbWas){
+      const sw = mk('div', 'swrow', `<span>完成后关闭 USB 调试</span><span class="sw${S.restoreAdb ? ' on' : ''}"></span>`);
+      right.append(reg(L, 'local_auth:restore', sw, {ok:() => { S.restoreAdb = !S.restoreAdb; L.draw(); }}));
+      L.rows.push({key:'restore', ids:['local_auth:restore']});
+    }
+    const ab = mk('div', 'abtns'), brow = {key:'ab', ids:[]};
+    if (done){ ab.append(reg(L, 'local_auth:done', mk('div', 'btn pri', '完成'), {ok:laFinish})); brow.ids.push('local_auth:done'); }
+    else { ab.append(reg(L, 'local_auth:other', mk('div', 'btn', '其他方式'), {ok:otherSheet})); brow.ids.push('local_auth:other'); }
+    right.append(ab); L.rows.push(brow);
+    const want = done ? 'local_auth:done' : (la === 'failed' || la === 'denied') ? 'local_auth:retry' : !S.sysDev ? 'local_auth:dev' : !S.sysAdb ? 'local_auth:adb' : null;
+    if (layers[0] === L && layers.length === 1){ if (!(want && focusId(L, want)) && !(keep && focusId(L, keep))) setFocus(L, L.rows.length - 1, 0); }
+    else if (want){ const r = L.rows.findIndex(x => x.ids.includes(want)); if (r >= 0){ L.r = r; L.c = L.rows[r].ids.indexOf(want); } }
+    else { L.r = L.rows.length - 1; L.c = 0; }
+  };
+  L.refocus = () => { L.draw(); laStart(); };
+  L.back = () => { clearTimeout(laT); if (S.la !== 'done') { S.la = 'idle'; S.key = false; } renderPage(S.prevPage); };
+  setBackdrop('', 0);
+  L.draw();
+  setTimeout(laStart, 400);
+  return L;
+};
+
+/* ---------- 场景开关 ---------- */
+function setPerm(v){ S.perm = v; if (v && S.la !== 'idle') S.permByLA = true; syncPanel(); }
+function setAuth(v){ S.auth = v; S.bound = v === 'done'; syncPanel(); }
+function syncPanel(){
+  const map = {perm:S.perm ? '1' : '0', push:S.push ? '1' : '0', auth:S.bound ? 'done' : S.auth};
+  document.querySelectorAll('.seg[data-ctl]').forEach(seg => {
+    const v = map[seg.dataset.ctl];
+    seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', v != null && b.dataset.v === v || (seg.dataset.ctl === 'go' && b.dataset.v === (S.page === 'local_auth' ? 'auth' : S.page))));
+  });
+}
+document.querySelectorAll('.seg[data-ctl]').forEach(seg => seg.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const v = b.dataset.v, k = seg.dataset.ctl;
+  if (k === 'perm'){ S.perm = v === '1'; S.permByLA = false; S.heroIdx = 0; rebuild(); }
+  if (k === 'push'){ S.push = v === '1'; S.heroIdx = 0; rebuild(); }
+  if (k === 'auth'){
+    S.auth = v; S.bound = v === 'done'; clearTimeout(laT);
+    if (v !== 'done'){ S.sysDev = false; S.sysAdb = false; S.taps = 0; S.la = 'idle'; S.key = false; S.restoreAdb = true; }
+    S.page === 'local_auth' ? renderPage('local_auth') : rebuild();
+  }
+  if (k === 'go'){
+    const tabs = {home:0, apps:1, widgets:2};
+    if (v in tabs) S.tab = tabs[v];
+    if (v === 'auth'){ S.la = 'idle'; S.key = false; }
+    renderPage(v === 'auth' ? 'local_auth' : v);
+  }
+  syncPanel(); stage.focus({preventScroll:true});
+}));
+
+/* ---------- 状态读数 ---------- */
+function readout(){
+  const it = layers.length && cur(topL()), HL = S.page === 'home' ? heroList() : null;
+  const o = {
+    contract:1, page:S.page, overlay:layers.length > 1 ? topL().name : null, focus:it ? it.id : null,
+    mode:tv.dataset.mode,
+    hero:HL ? {kind:HL[Math.min(S.heroIdx, HL.length - 1)].kind, index:S.heroIdx, count:HL[0].kind === 'moment' ? 1 : HL.length} : null,
+    permissions:{tvListings:S.perm},
+    approvals:S.perm && S.push ? CHANNELS.filter(c => alive(c.app)).map(c => ({channel:c.id, state:S.approvals[c.id], reason:(S.reasons && S.reasons[c.id]) || c.reason})) : [],
+    widgets:{bindAllowed:S.bound, count:S.widgets.length},
+    localAuth:{state:S.la, adbWasEnabled:S.adbWas, keyPresent:!!S.key}
+  };
+  $('#readout').textContent = '{\n' + Object.entries(o).map(([k, v]) => {
+    if (Array.isArray(v) && v.length) return ` "${k}": [\n` + v.map(x => '  ' + JSON.stringify(x)).join(',\n') + '\n ]';
+    return ` "${k}": ${JSON.stringify(v)}`;
+  }).join(',\n') + '\n}';
+  syncPanel();
+}
+
+/* ---------- 输入 ---------- */
+function goHome(){ S.moving = null; S.tab = 0; S.heroIdx = 0; renderPage('home'); }
+function key(k){
+  if (S.moving && layers.length === 1) return moveKey(k);
+  const L = topL(); if (!L) return;
+  if (L.onKey && L.onKey(k) === true) return;
+  if (k === 'home') return goHome();
+  if (['up', 'down', 'left', 'right'].includes(k)) return move(L, k);
+  const it = cur(L);
+  if (k === 'ok') return it && it.ok ? it.ok() : invalid();
+  if (k === 'menu') return it && it.menu ? it.menu() : invalid();
+  if (k === 'back') return L.back ? L.back() : (layers.length > 1 ? closeTop() : invalid());
+}
+const KEYS = {ArrowUp:'up', ArrowDown:'down', ArrowLeft:'left', ArrowRight:'right', Enter:'ok', ' ':'ok', Escape:'back', Backspace:'back', m:'menu', M:'menu', ContextMenu:'menu', h:'home', H:'home'};
+stage.addEventListener('keydown', e => { const k = KEYS[e.key]; if (!k || e.altKey || e.ctrlKey || e.metaKey) return; e.preventDefault(); key(k); });
+tv.addEventListener('click', e => {
+  stage.focus({preventScroll:true});
+  const L = topL(); if (!L) return;
+  if (L.name === 'ambient' || L.name === 'app') return closeTop();
+  if (e.target.classList.contains('scrimov')) return closeTop();
+  const n = e.target.closest('[data-id]'); if (!n) return;
+  const it = L.items[n.dataset.id]; if (!it || it.el !== n) return;
+  focusId(L, it.id); if (it.ok) it.ok();
+});
+tv.addEventListener('contextmenu', e => {
+  const L = topL(), n = e.target.closest('[data-id]'); if (!L || !n) return;
+  const it = L.items[n.dataset.id]; if (!it || it.el !== n) return;
+  e.preventDefault(); stage.focus({preventScroll:true}); focusId(L, it.id); if (it.menu) it.menu();
+});
+
+/* ---------- 启动 ---------- */
+tv.innerHTML = '<div class="bd" id="bdA"></div><div class="bd" id="bdB"></div><div class="scrim"></div><div class="layer" id="pg"></div><div class="toast" id="toast"></div><div class="systoast" id="systoast"></div>';
+S.order = ['mybv', 'mytv', 'mydv', 'spark', 'dolphin', 'folder:av', 'weather', 'files', 'store', 'settings', 'shizuku', 'kids'];
+const fit = () => { tv.style.transform = `scale(${stage.clientWidth / 960})`; };
+new ResizeObserver(fit).observe(stage); fit();
+setInterval(() => document.querySelectorAll('[data-clock]').forEach(n => { n.textContent = nowHM(); }), 10000);
+setInterval(() => { if (layers.length === 1 && layers[0].advance && !document.hidden) layers[0].advance(); }, 9000);
+renderPage('home'); syncPanel();
+})();
+</script>
+</body>
+</html>
