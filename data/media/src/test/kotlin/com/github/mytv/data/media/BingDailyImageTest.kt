@@ -155,6 +155,26 @@ class BingDailyImageTest {
     }
 
     @Test
+    fun feedRelativeUrlsResolveAgainstTheOrigin() {
+        val origin = "https://cn.bing.com"
+        assertEquals(
+            "https://cn.bing.com/th?id=OHR.A_ZH-CN1_1920x1080.jpg&rf=x",
+            HttpBingFeed.resolveUrl("/th?id=OHR.A_ZH-CN1_1920x1080.jpg&rf=x", origin),
+        )
+        assertEquals("https://example.org/b.jpg", HttpBingFeed.resolveUrl("https://example.org/b.jpg", origin))
+        assertEquals("https://img.example.org/c.jpg", HttpBingFeed.resolveUrl("//img.example.org/c.jpg", origin))
+        assertEquals("", HttpBingFeed.resolveUrl("", origin))
+        val image = BingImage(
+            date = "20261204",
+            url = HttpBingFeed.resolveUrl("/th?id=OHR.A_ZH-CN1_1920x1080.jpg", origin),
+            urlbase = HttpBingFeed.resolveUrl("/th?id=OHR.A_ZH-CN1", origin),
+            copyright = "A",
+            wp = true,
+        )
+        assertEquals("https://cn.bing.com/th?id=OHR.A_ZH-CN1_UHD.jpg", BingDailyImage.bestUrl(image, 2160))
+    }
+
+    @Test
     fun failureFallsBackAndStillCountsAsTheDailyRequest() = runBlocking {
         val feed = FakeFeed(failure = true)
         val subject = BingDailyImage(

@@ -221,7 +221,8 @@ class HttpBingFeed(
             connection.setRequestProperty("Accept", "application/json")
             if (connection.responseCode !in 200..299) return@withContext emptyList()
             val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            parseFeed(body)
+            val origin = URL(endpoint).let { "${it.protocol}://${it.host}" }
+            parseFeed(body, origin)
         } catch (_: Exception) {
             emptyList()
         } finally {
@@ -232,8 +233,22 @@ class HttpBingFeed(
     companion object {
         const val DEFAULT_ENDPOINT =
             "https://cn.bing.com/HPImageArchive.aspx?format=js&idx=0&n=8&mkt=zh-CN"
+        const val DEFAULT_ORIGIN = "https://cn.bing.com"
 
-        fun parseFeed(body: String): List<BingImage> {
+        /** 站内相对路径补成 [origin] 下的完整地址；已是完整地址的原样返回。 */
+        fun resolveUrl(path: String, origin: String = DEFAULT_ORIGIN): String = when {
+            path.isBlank() -> path
+            path.startsWith("http://") || path.startsWith("https://") -> path
+            path.startsWith("//") -> "https:$path"
+            else -> origin.trimEnd('/') + "/" + path.trimStart('/')
+        }
+
+        /**
+         * 解析 HPImageArchive 的 JSON。接口给的 url、urlbase 是站内相对路径（`/th?id=…`），
+         * 按 [origin] 补成完整地址，否则下载时 URL 无法构造，一张图也存不下来。
+         */
+        fun parseFeed(body: String, origin: String = DEFAULT_ORIGIN): List<BingImage> {
+            fun absolute(path: String): String = resolveUrl(path, origin)
             val root = runCatching { JSONObject(body) }.getOrNull() ?: return emptyList()
             val images = root.optJSONArray("images") ?: return emptyList()
             return buildList(images.length()) {
@@ -244,8 +259,8 @@ class HttpBingFeed(
                     add(
                         BingImage(
                             date = item.optString("startdate"),
-                            url = url,
-                            urlbase = item.optString("urlbase"),
+                            url = absolute(url),
+                            urlbase = absolute(item.optString("urlbase")),
                             copyright = item.optString("copyright"),
                             wp = item.optBoolean("wp", false),
                         ),
