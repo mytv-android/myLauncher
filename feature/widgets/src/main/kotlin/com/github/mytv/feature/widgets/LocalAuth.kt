@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.util.Log
 import com.github.mytv.opt.localadb.AdbException
 import com.github.mytv.opt.localadb.AdbKey
 import com.github.mytv.opt.localadb.LoopbackAdb
@@ -176,8 +177,11 @@ class LocalAuthController(context: Context, private val scope: CoroutineScope) {
                 val pkg = context.packageName
                 val ok = adb.session(onAwaitingUser = { _ui.update { it.copy(state = "waiting") } }) {
                     _ui.update { it.copy(state = "granting") }
-                    shell("appwidget grantbind --package $pkg --user current")
-                    if (needsTvListings()) shell("pm grant $pkg $PERMISSION_TV_LISTINGS")
+                    // 用真实的用户号：API 34 的 appwidget 命令把 current 原样传给系统服务（-2），会被拒绝
+                    val user = android.os.Process.myUid() / PER_USER_RANGE
+                    val granted = shell("appwidget grantbind --package $pkg --user $user")
+                    if (granted.isNotBlank()) Log.w(TAG, "grantbind: ${granted.trim().take(200)}")
+                    if (needsTvListings()) shell("pm grant --user $user $pkg $PERMISSION_TV_LISTINGS")
                     val verified = withContext(Dispatchers.Main) { verifier() }
                     val current = _ui.value
                     if (verified && current.restoreAdb && current.adbWasEnabled == false) {
@@ -186,6 +190,7 @@ class LocalAuthController(context: Context, private val scope: CoroutineScope) {
                     }
                     verified
                 }
+                if (!ok) Log.w(TAG, "grant not verified")
                 if (ok) {
                     destroyKey()
                     _ui.update { it.copy(state = "done", keyPresent = keyPresent()) }
@@ -195,10 +200,12 @@ class LocalAuthController(context: Context, private val scope: CoroutineScope) {
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: AdbException.ConnectFailed) {
+            } catch (e: AdbException.ConnectFailed) {
+                Log.w(TAG, "connect failed: ${e.message}")
                 fail(connectError = true)
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 // 取消、60 秒无响应、协议错误：回到第 ③ 步，可以重试
+                Log.w(TAG, "session failed: ${e.javaClass.simpleName}: ${e.message}", e)
                 fail(connectError = false)
             }
         }
@@ -266,6 +273,9 @@ class LocalAuthController(context: Context, private val scope: CoroutineScope) {
     }
 
     private companion object {
+        const val TAG = "LocalAuth"
+        /** UserHandle.PER_USER_RANGE：uid = 用户号 × 100000 + 应用 id。 */
+        const val PER_USER_RANGE = 100_000
         const val PROBE_TIMEOUT_MS = 300
         const val TV_AUTHORITY = "android.media.tv"
         const val PERMISSION_TV_LISTINGS = "android.permission.READ_TV_LISTINGS"
