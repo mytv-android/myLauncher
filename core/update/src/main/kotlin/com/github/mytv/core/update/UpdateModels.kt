@@ -62,6 +62,11 @@ enum class UpdateInstallStage {
     WAITING_FOR_CONFIRMATION,
 }
 
+data class UpdateMirrorOption(
+    val id: String,
+    val label: String,
+)
+
 data class UpdateState(
     val state: String = "idle",
     val available: UpdateManifest? = null,
@@ -72,6 +77,8 @@ data class UpdateState(
     val installStage: UpdateInstallStage = UpdateInstallStage.IDLE,
     val installFailure: UpdateInstallFailure? = null,
     val notes: List<ReleaseNote> = emptyList(),
+    val mirrorId: String = UpdateMirrors.AUTO,
+    val mirrors: List<UpdateMirrorOption> = emptyList(),
 ) {
     val busy: Boolean
         get() = state == "checking" || state == "downloading" ||

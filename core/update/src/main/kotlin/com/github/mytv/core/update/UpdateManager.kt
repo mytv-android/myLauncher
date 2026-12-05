@@ -48,6 +48,7 @@ class UpdateManager(
 ) {
     private val appContext = context.applicationContext
     private val installer = SelfUpdateInstaller(appContext, resultIntent)
+    private val selector = MirrorSelector(appContext)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val schedule = UpdateSchedule()
     private val operationMutex = Mutex()
@@ -56,6 +57,8 @@ class UpdateManager(
     val state: StateFlow<UpdateState> = _state.asStateFlow()
 
     private var currentUrl = ""
+    @Volatile
+    private var currentMirrorId = DEFAULT_MIRROR
     private var preparedApk: File? = null
     private var loopJob: Job? = null
     private var checkJob: Job? = null
@@ -66,6 +69,8 @@ class UpdateManager(
 
     fun start() {
         if (!started.compareAndSet(false, true)) return
+        currentMirrorId = configuredMirror()
+        publishMirrors()
         installer.abandonStale()
         scope.launch {
             UpdateInstallEvents.events.collect(::applyInstallResult)
@@ -74,7 +79,10 @@ class UpdateManager(
         val url = configuredUrl()
         if (url.isBlank()) {
             if (storedResult == null) {
-                _state.value = UpdateState()
+                _state.value = UpdateState(
+                    mirrorId = currentMirrorId,
+                    mirrors = _state.value.mirrors,
+                )
             } else {
                 storedResult.let(::applyInstallResult)
             }
@@ -95,14 +103,24 @@ class UpdateManager(
         currentUrl = normalized
         loopJob?.cancel()
         checkJob?.cancel()
+        selector.invalidate()
         preparedApk = null
-        _state.value = UpdateState()
+        _state.value = UpdateState(mirrorId = currentMirrorId, mirrors = mirrorOptions())
         if (normalized.isBlank()) return
         val initialCheck = check(forceStartup = true)
         scope.launch {
             initialCheck?.join()
             if (isActive && currentUrl == normalized) startLoop()
         }
+    }
+
+    fun onMirrorChanged(mirrorId: String) {
+        val normalized = mirrorId.trim().ifBlank { DEFAULT_MIRROR }
+        currentMirrorId = normalized
+        selector.invalidate()
+        publishMirrors()
+        if (_state.value.state == "downloading") return
+        if (currentUrl.isNotBlank()) check(forceStartup = true)
     }
 
     fun downloadAndInstall() {
@@ -119,7 +137,10 @@ class UpdateManager(
                     installFailure = null,
                 )
                 val downloaded = try {
-                    downloader.download(manifest) { percent ->
+                    downloader.download(
+                        manifest,
+                        selector.urls(manifest.url, currentMirrorId),
+                    ) { percent ->
                         _state.value = _state.value.copy(progressPercent = percent)
                     }
                 } catch (_: Throwable) {
@@ -248,6 +269,37 @@ class UpdateManager(
         .orEmpty()
         .trim()
 
+    private fun configuredMirror(): String = appContext
+        .getSharedPreferences("launcher_settings", Context.MODE_PRIVATE)
+        .getString("update_mirror", DEFAULT_MIRROR)
+        .orEmpty()
+        .trim()
+        .ifBlank { DEFAULT_MIRROR }
+
+    private fun mirrorOptions(): List<UpdateMirrorOption> = buildList {
+        add(UpdateMirrorOption(UpdateMirrors.AUTO, ""))
+        UpdateMirrors.routes(appContext).forEach { add(UpdateMirrorOption(it.id, it.label)) }
+    }
+
+    private fun publishMirrors() {
+        val mirrors = mirrorOptions()
+        _state.value = _state.value.copy(mirrorId = currentMirrorId, mirrors = mirrors)
+    }
+
+    private suspend fun fetchFirst(urls: List<String>): UpdateManifest {
+        var lastError: Throwable? = null
+        for (url in urls) {
+            try {
+                return feed.fetch(url)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                lastError = error
+            }
+        }
+        throw lastError ?: UpdateNetworkException("no route")
+    }
+
     private fun check(forceStartup: Boolean): Job? {
         val url = currentUrl
         if (url.isBlank()) return null
@@ -263,8 +315,12 @@ class UpdateManager(
                     progressPercent = null,
                     installFailure = null,
                 )
+                if (UpdateMirrors.isMirrorable(url)) {
+                    UpdateMirrors.refreshIfStale(appContext)
+                    publishMirrors()
+                }
                 val manifest = try {
-                    feed.fetch(url)
+                    fetchFirst(selector.urls(url, currentMirrorId))
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Throwable) {
@@ -294,11 +350,15 @@ class UpdateManager(
                     manifest.versionCode <= installed.versionCode -> _state.value = UpdateState(
                         state = "idle",
                         upToDate = true,
+                        mirrorId = currentMirrorId,
+                        mirrors = _state.value.mirrors,
                     )
                     else -> _state.value = UpdateState(
                         state = "available",
                         available = manifest,
                         notes = manifest.notesAfter(installed.versionCode),
+                        mirrorId = currentMirrorId,
+                        mirrors = _state.value.mirrors,
                     )
                 }
             }
@@ -367,7 +427,12 @@ class UpdateManager(
             PackageInstaller.STATUS_SUCCESS -> {
                 preparedApk?.delete()
                 preparedApk = null
-                _state.value = UpdateState(state = "idle", upToDate = true)
+                _state.value = UpdateState(
+                    state = "idle",
+                    upToDate = true,
+                    mirrorId = currentMirrorId,
+                    mirrors = _state.value.mirrors,
+                )
             }
             else -> _state.value = _state.value.copy(
                 state = "error",
@@ -380,6 +445,7 @@ class UpdateManager(
 
     companion object {
         private const val MAX_SETTINGS_ATTEMPTS = 2
+        const val DEFAULT_MIRROR = UpdateMirrors.AUTO
         const val DEFAULT_UPDATE_URL =
             "https://github.com/mytv-android/myLauncher/releases/latest/download/version.json"
     }

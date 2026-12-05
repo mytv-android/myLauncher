@@ -13,6 +13,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -26,10 +30,13 @@ import com.github.mytv.core.designsystem.LauncherCard
 import com.github.mytv.core.designsystem.LauncherCardFocused
 import com.github.mytv.core.designsystem.RowLeft
 import com.github.mytv.core.designsystem.launcherFocusRing
+import com.github.mytv.core.tvfocus.LocalTvFocus
 import com.github.mytv.core.tvfocus.TvFocusable
 import com.github.mytv.core.update.UpdateError
 import com.github.mytv.core.update.UpdateInstallFailure
 import com.github.mytv.core.update.UpdateInstallStage
+import com.github.mytv.core.update.UpdateMirrorOption
+import com.github.mytv.core.update.UpdateMirrors
 import com.github.mytv.core.update.UpdateState
 
 @Composable
@@ -37,9 +44,12 @@ fun UpdatePage(
     state: UpdateState,
     onInstall: () -> Unit,
     onSettings: () -> Unit,
+    onPickMirror: (String) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var mirrorsExpanded by rememberSaveable { mutableStateOf(false) }
+    val focus = LocalTvFocus.current
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -91,6 +101,27 @@ fun UpdatePage(
                     )
                 }
                 UpdateButton(
+                    tag = "update:mirror",
+                    label = stringResource(R.string.update_mirror),
+                    value = mirrorLabel(state),
+                    enabled = !state.busy,
+                    onClick = { mirrorsExpanded = !mirrorsExpanded },
+                )
+                if (mirrorsExpanded) {
+                    for (option in state.mirrors) {
+                        UpdateButton(
+                            tag = "update:mirror:${option.id}",
+                            label = mirrorOptionLabel(option),
+                            enabled = true,
+                            onClick = {
+                                onPickMirror(option.id)
+                                mirrorsExpanded = false
+                                focus.request("update:mirror")
+                            },
+                        )
+                    }
+                }
+                UpdateButton(
                     tag = "update:back",
                     label = stringResource(R.string.update_back),
                     enabled = true,
@@ -107,6 +138,7 @@ private fun UpdateButton(
     label: String,
     enabled: Boolean,
     onClick: () -> Unit,
+    value: String = "",
 ) {
     TvFocusable(
         tag = tag,
@@ -125,8 +157,15 @@ private fun UpdateButton(
                 .padding(horizontal = 18.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
                 Text(text = label, color = Color.White, fontSize = 17.sp)
+                if (value.isNotEmpty()) {
+                    Text(text = value, color = Color(0xFFCAC4D0), fontSize = 15.sp)
+                }
             }
         }
     }
@@ -156,6 +195,21 @@ private fun updateStatusText(state: UpdateState): String {
         else -> stringResource(R.string.update_title)
     }
 }
+
+@Composable
+private fun mirrorLabel(state: UpdateState): String {
+    if (state.mirrorId == UpdateMirrors.AUTO) return stringResource(R.string.update_mirror_auto)
+    val option = state.mirrors.firstOrNull { it.id == state.mirrorId }
+    return option?.label?.takeIf { it.isNotBlank() } ?: state.mirrorId
+}
+
+@Composable
+private fun mirrorOptionLabel(option: UpdateMirrorOption): String =
+    if (option.id == UpdateMirrors.AUTO) {
+        stringResource(R.string.update_mirror_auto)
+    } else {
+        option.label.ifBlank { option.id }
+    }
 
 private fun updateErrorText(error: UpdateError): Int = when (error) {
     UpdateError.PACKAGE -> R.string.update_unreadable

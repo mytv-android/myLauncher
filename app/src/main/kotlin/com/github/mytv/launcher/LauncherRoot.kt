@@ -572,6 +572,7 @@ fun LauncherRoot(model: LauncherModel) {
                     state = model.updateState,
                     onInstall = model::installUpdate,
                     onSettings = model::openUpdateSettings,
+                    onPickMirror = model::pickUpdateMirror,
                     onBack = model::closeUpdate,
                 )
             } else {

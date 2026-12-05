@@ -15,9 +15,13 @@ class HttpUpdateFeed : UpdateFeed {
         try {
             connection = URL(url).openConnection() as HttpURLConnection
             connection.requestMethod = "GET"
+            connection.instanceFollowRedirects = true
             connection.connectTimeout = 8_000
             connection.readTimeout = 12_000
+            connection.useCaches = false
             connection.setRequestProperty("Accept", "application/json")
+            connection.setRequestProperty("Cache-Control", "no-cache")
+            connection.setRequestProperty("User-Agent", "myLauncher-Android")
             val code = connection.responseCode
             if (code !in 200..299) throw UpdateNetworkException("HTTP $code")
             val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->

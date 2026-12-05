@@ -708,6 +708,7 @@ class LauncherModel(context: Context) {
                 val previousQuota = settingsValues["kids_quota_s"]
                 val previousPin = settingsValues["pin"]
                 val previousUpdateUrl = settingsValues["update_url"]
+                val previousUpdateMirror = settingsValues["update_mirror"]
                 settingsValues = values
                 highContrastFocus = values["high_contrast_focus"] == "true"
                 deviceTier = when (values["device_tier"]) {
@@ -736,6 +737,9 @@ class LauncherModel(context: Context) {
                 }
                 if (settingsReady && previousUpdateUrl != values["update_url"]) {
                     updateManager.onUrlChanged(values["update_url"] ?: UpdateManager.DEFAULT_UPDATE_URL)
+                }
+                if (settingsReady && previousUpdateMirror != values["update_mirror"]) {
+                    updateManager.onMirrorChanged(values["update_mirror"] ?: UpdateManager.DEFAULT_MIRROR)
                 }
                 if (settingsReady) {
                     refreshRestricted(
@@ -1367,6 +1371,10 @@ class LauncherModel(context: Context) {
 
     fun installUpdate() {
         updateManager.downloadAndInstall()
+    }
+
+    fun pickUpdateMirror(mirrorId: String) {
+        settings.set("update_mirror", mirrorId)
     }
 
     fun openUpdateSettings() {
