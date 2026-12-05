@@ -308,9 +308,9 @@ private fun SwitchRow(tag: String, label: String, on: Boolean, enabled: Boolean,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp)
+                .launcherFocusRing(focused, shape)
                 .clip(shape)
                 .background(if (focused) Color(0xFF3A3741) else RowColor)
-                .launcherFocusRing(focused, shape)
                 .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -347,9 +347,9 @@ private fun PillButton(tag: String, label: String, onClick: () -> Unit) {
         Box(
             modifier = Modifier
                 .height(36.dp)
+                .launcherFocusRing(focused, shape)
                 .clip(shape)
                 .background(if (focused) Light else Color.White.copy(alpha = 0.16f))
-                .launcherFocusRing(focused, shape)
                 .padding(horizontal = 18.dp),
             contentAlignment = Alignment.Center,
         ) {

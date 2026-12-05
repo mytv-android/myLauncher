@@ -66,9 +66,9 @@ fun KidsLockScreen(enabled: Boolean, onExtend: () -> Unit) {
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier
+                        .launcherFocusRing(focused, shape)
                         .clip(shape)
                         .background(if (focused) Color.White else LauncherSurfaceContainerHigh)
-                        .launcherFocusRing(focused, shape)
                         .padding(horizontal = 26.dp, vertical = 14.dp),
                 )
             }
@@ -194,9 +194,9 @@ private fun InputsPanel(
                     modifier = Modifier
                         .width(512.dp)
                         .height(54.dp)
+                        .launcherFocusRing(focused, shape)
                         .clip(shape)
                         .background(if (focused) LauncherCardFocused else LauncherSurfaceContainerHigh)
-                        .launcherFocusRing(focused, shape)
                         .padding(16.dp),
                 )
             }

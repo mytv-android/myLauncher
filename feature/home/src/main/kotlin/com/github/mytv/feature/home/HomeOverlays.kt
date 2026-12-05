@@ -71,9 +71,9 @@ fun MenuOverlay(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(52.dp)
+                            .launcherFocusRing(focused, RoundedCornerShape(14.dp))
                             .clip(RoundedCornerShape(14.dp))
                             .background(if (focused) LauncherCardFocused else LauncherSurfaceContainerHigh)
-                            .launcherFocusRing(focused, RoundedCornerShape(14.dp))
                             .padding(horizontal = 16.dp),
                         contentAlignment = Alignment.CenterStart,
                     ) {
@@ -163,9 +163,9 @@ private fun PresetName(tag: String, label: String, onPick: (String, String) -> U
             modifier = Modifier
                 .width(104.dp)
                 .height(64.dp)
+                .launcherFocusRing(focused, RoundedCornerShape(14.dp))
                 .clip(RoundedCornerShape(14.dp))
-                .background(if (focused) LauncherCardFocused else LauncherSurfaceContainerHigh)
-                .launcherFocusRing(focused, RoundedCornerShape(14.dp)),
+                .background(if (focused) LauncherCardFocused else LauncherSurfaceContainerHigh),
             contentAlignment = Alignment.Center,
         ) {
             Text(text = label, color = Color.White, fontSize = 15.sp)
@@ -185,9 +185,9 @@ private fun FolderPickRow(tag: String, label: String, onClick: () -> Unit) {
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp)
+                .launcherFocusRing(focused, RoundedCornerShape(14.dp))
                 .clip(RoundedCornerShape(14.dp))
                 .background(if (focused) LauncherCardFocused else LauncherSurfaceContainerHigh)
-                .launcherFocusRing(focused, RoundedCornerShape(14.dp))
                 .padding(horizontal = 16.dp),
             contentAlignment = Alignment.CenterStart,
         ) {

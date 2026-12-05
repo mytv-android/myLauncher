@@ -266,9 +266,9 @@ private fun Header(values: QuickSettingsValues, colors: LauncherColors, onLaunch
             Row(
                 modifier = Modifier
                     .height(30.dp)
+                    .launcherFocusRing(focused, shape)
                     .clip(shape)
                     .background(if (focused) colors.onSurface else colors.onSurface.copy(alpha = 0.10f))
-                    .launcherFocusRing(focused, shape)
                     .padding(horizontal = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -338,9 +338,9 @@ private fun QsTile(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(height)
+                .launcherFocusRing(focused, shape)
                 .clip(shape)
                 .background(bg)
-                .launcherFocusRing(focused, shape)
                 .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -371,8 +371,8 @@ private fun VolumeSlider(values: QuickSettingsValues, colors: LauncherColors, on
             modifier = Modifier
                 .fillMaxWidth()
                 .height(38.dp)
-                .clip(shape)
                 .launcherFocusRing(focused, shape)
+                .clip(shape)
                 .padding(horizontal = 4.dp),
         ) {
         // 左段至少放得下喇叭图标，右段至少放得下数值；中间是 4dp 的手柄

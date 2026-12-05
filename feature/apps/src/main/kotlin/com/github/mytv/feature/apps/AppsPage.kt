@@ -178,9 +178,9 @@ private fun AppGridCard(
                 modifier = Modifier
                     .size(AppIconSize)
                     .launcherFocusGlow(focused, CircleShape, glow)
+                    .launcherFocusRing(focused, CircleShape)
                     .clip(CircleShape)
-                    .background(LauncherCard)
-                    .launcherFocusRing(focused, CircleShape),
+                    .background(LauncherCard),
                 contentAlignment = Alignment.Center,
             ) {
                 val icon = app.icon
@@ -229,9 +229,9 @@ private fun FolderGridCard(
                 modifier = Modifier
                     .size(AppIconSize)
                     .launcherFocusGlow(focused, shape, colors.primary)
+                    .launcherFocusRing(focused, shape)
                     .clip(shape)
                     .background(LauncherCard)
-                    .launcherFocusRing(focused, shape)
                     .padding(8.dp),
             ) {
                 Column(

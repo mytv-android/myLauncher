@@ -630,9 +630,9 @@ private fun HeroButton(
         Row(
             modifier = Modifier
                 .height(32.dp)
+                .launcherFocusRing(focused, shape)
                 .clip(shape)
                 .background(if (focused) ButtonLight else Color.White.copy(alpha = 0.18f))
-                .launcherFocusRing(focused, shape)
                 .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -822,9 +822,9 @@ private fun ProgramCard(
                 .width(widthValue.dp)
                 .height(CardHeight)
                 .launcherFocusGlow(focused, shape, glow)
+                .launcherFocusRing(focused, shape)
                 .clip(shape)
-                .background(colors.primaryContainer)
-                .launcherFocusRing(focused, shape),
+                .background(colors.primaryContainer),
         ) {
             val art = rememberArtwork(program.posterArtUri, 480, 270)
             if (art != null) {
@@ -886,9 +886,9 @@ private fun ManageChannelsPill(
         Box(
             modifier = Modifier
                 .height(32.dp)
+                .launcherFocusRing(focused, shape)
                 .clip(shape)
                 .background(if (focused) ButtonLight else Color.White.copy(alpha = 0.14f))
-                .launcherFocusRing(focused, shape)
                 .padding(horizontal = 16.dp),
             contentAlignment = Alignment.Center,
         ) {
@@ -928,9 +928,9 @@ private fun NextCard(
                 .width(ContinueCardWidth)
                 .height(ContinueCardHeight)
                 .launcherFocusGlow(focused, shape, colors.primary)
+                .launcherFocusRing(focused, shape)
                 .clip(shape)
-                .background(LauncherCard)
-                .launcherFocusRing(focused, shape),
+                .background(LauncherCard),
         ) {
             if (art != null) {
                 Image(
@@ -961,6 +961,21 @@ private fun NextCard(
                 (entry.playbackPositionMillis.toFloat() / entry.durationMillis).coerceIn(0f, 1f)
             } else {
                 0f
+            }
+            // 焦点在卡上时写出集数与剩余时间（PLAN 3.2）：第一行是 Hero 态，没有信息头
+            val subtitle = watchSubtitle(entry)
+            if (focused && subtitle.isNotEmpty()) {
+                Text(
+                    text = subtitle,
+                    color = Color.White,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 10.dp, end = 10.dp, bottom = 14.dp),
+                )
             }
             LauncherWavyProgress(
                 progress = progress,
@@ -1013,9 +1028,10 @@ fun AppTile(
                 modifier = Modifier
                     .size(AppIconSize)
                     .launcherFocusGlow(focused, CircleShape, glow)
+                    // 焦点框画在裁剪之外：高对比框的 2dp 黑描边在图标外圈，裁成圆会被切掉（D215）
+                    .launcherFocusRing(focused, CircleShape)
                     .clip(CircleShape)
-                    .background(LauncherCard)
-                    .launcherFocusRing(focused, CircleShape),
+                    .background(LauncherCard),
                 contentAlignment = Alignment.Center,
             ) {
                 val icon = app.icon
@@ -1084,9 +1100,9 @@ private fun FolderTile(
                 modifier = Modifier
                     .size(AppIconSize)
                     .launcherFocusGlow(focused, shape, colors.primary)
+                    .launcherFocusRing(focused, shape)
                     .clip(shape)
                     .background(LauncherCard)
-                    .launcherFocusRing(focused, shape)
                     .padding(8.dp),
             ) {
                 Column(

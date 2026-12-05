@@ -406,9 +406,9 @@ private fun BuiltinClockTile(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .launcherFocusRing(focused, shape)
                 .clip(shape)
                 .background(colors.surfaceContainerHigh.copy(alpha = if (focused) 0.92f else 0.66f))
-                .launcherFocusRing(focused, shape)
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.Start,
@@ -526,9 +526,9 @@ private fun EditPlaceholder(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .launcherFocusRing(focused, WidgetShape)
                 .clip(WidgetShape)
-                .background(LauncherSurfaceContainerHigh.copy(alpha = 0.6f))
-                .launcherFocusRing(focused, WidgetShape),
+                .background(LauncherSurfaceContainerHigh.copy(alpha = 0.6f)),
         )
     }
 }
@@ -589,9 +589,9 @@ private fun PlaceholderButton(tag: String, label: String, onClick: () -> Unit) {
         Box(
             modifier = Modifier
                 .height(36.dp)
+                .launcherFocusRing(focused, RoundedCornerShape(12.dp))
                 .clip(RoundedCornerShape(12.dp))
                 .background(if (focused) LauncherCardFocused else LauncherCard)
-                .launcherFocusRing(focused, RoundedCornerShape(12.dp))
                 .padding(horizontal = 14.dp),
             contentAlignment = Alignment.Center,
         ) {
@@ -653,9 +653,9 @@ private fun WidgetHostFrame(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .launcherFocusRing(focused, WidgetShape)
                 .clip(WidgetShape)
-                .background(if (focused) LauncherCardFocused else LauncherCard)
-                .launcherFocusRing(focused, WidgetShape),
+                .background(if (focused) LauncherCardFocused else LauncherCard),
         ) {
             if (live) {
                 AndroidView(
@@ -945,9 +945,9 @@ private fun GlanceWidgetFrame(
             modifier = Modifier
                 .width(236.dp)
                 .height(124.dp)
+                .launcherFocusRing(focused, WidgetShape)
                 .clip(WidgetShape)
-                .background(if (focused) LauncherCardFocused else LauncherCard)
-                .launcherFocusRing(focused, WidgetShape),
+                .background(if (focused) LauncherCardFocused else LauncherCard),
         ) {
             AndroidView(
                 factory = {

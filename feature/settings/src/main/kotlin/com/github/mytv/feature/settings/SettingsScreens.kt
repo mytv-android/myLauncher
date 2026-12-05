@@ -179,9 +179,9 @@ private fun SettingsRow(
             modifier = Modifier
                 .width(520.dp)
                 .height(56.dp)
+                .launcherFocusRing(focused, RoundedCornerShape(14.dp))
                 .clip(RoundedCornerShape(14.dp))
                 .background(if (focused) LauncherCardFocused else LauncherCard)
-                .launcherFocusRing(focused, RoundedCornerShape(14.dp))
                 .padding(horizontal = 18.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
@@ -217,9 +217,9 @@ private fun HiddenAppRow(
             modifier = Modifier
                 .width(520.dp)
                 .height(56.dp)
+                .launcherFocusRing(focused, RoundedCornerShape(14.dp))
                 .clip(RoundedCornerShape(14.dp))
                 .background(if (focused) LauncherCardFocused else LauncherSurfaceContainerHigh)
-                .launcherFocusRing(focused, RoundedCornerShape(14.dp))
                 .padding(horizontal = 18.dp),
             contentAlignment = Alignment.CenterStart,
         ) {

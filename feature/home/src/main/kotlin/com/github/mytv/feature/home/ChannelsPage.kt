@@ -148,9 +148,9 @@ private fun PermissionRow(granted: Boolean, enabled: Boolean, onAllow: () -> Uni
                 Box(
                     modifier = Modifier
                         .height(36.dp)
+                        .launcherFocusRing(focused, pill)
                         .clip(pill)
                         .background(if (focused) Color(0xFFE6F2FF) else Color.White.copy(alpha = 0.16f))
-                        .launcherFocusRing(focused, pill)
                         .padding(horizontal = 18.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -214,9 +214,9 @@ private fun ChannelRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(48.dp)
+                .launcherFocusRing(focused, shape)
                 .clip(shape)
                 .background(if (focused) LauncherCardFocused else LauncherCard)
-                .launcherFocusRing(focused, shape)
                 .padding(start = 16.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

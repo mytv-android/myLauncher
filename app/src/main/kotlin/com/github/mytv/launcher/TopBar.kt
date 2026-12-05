@@ -353,9 +353,9 @@ private fun NavTab(
         Box(
             modifier = Modifier
                 .height(36.dp)
+                .launcherFocusRing(focused, shape)
                 .clip(shape)
                 .background(if (solid) TabLight else Color.Transparent)
-                .launcherFocusRing(focused, shape)
                 .padding(horizontal = 16.dp),
             contentAlignment = Alignment.Center,
         ) {
@@ -388,9 +388,9 @@ private fun CapsuleIcon(
         Box(
             modifier = Modifier
                 .size(size)
+                .launcherFocusRing(focused, CircleShape)
                 .clip(CircleShape)
-                .background(if (focused) TabLight else Color.Transparent)
-                .launcherFocusRing(focused, CircleShape),
+                .background(if (focused) TabLight else Color.Transparent),
             contentAlignment = Alignment.Center,
         ) {
             LauncherGlyph(

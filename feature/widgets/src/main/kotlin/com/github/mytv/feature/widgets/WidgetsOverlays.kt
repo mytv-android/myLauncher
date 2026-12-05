@@ -284,9 +284,9 @@ private fun PickerRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 54.dp)
+                .launcherFocusRing(focused, shape)
                 .clip(shape)
                 .background(if (focused) colors.onSurface else colors.surfaceContainerHigh.copy(alpha = 0.72f))
-                .launcherFocusRing(focused, shape)
                 .padding(start = 6.dp, top = 6.dp, end = 12.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -335,9 +335,9 @@ private fun SoloRow(tag: String, label: String, colors: LauncherColors, onClick:
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .launcherFocusRing(focused, shape)
                 .clip(shape)
                 .background(if (focused) colors.onSurface else colors.surfaceContainerHigh.copy(alpha = 0.72f))
-                .launcherFocusRing(focused, shape)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
             Text(
