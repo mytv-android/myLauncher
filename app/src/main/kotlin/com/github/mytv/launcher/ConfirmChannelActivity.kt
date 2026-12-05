@@ -2,17 +2,21 @@ package com.github.mytv.launcher
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.media.tv.TvContract
 import android.os.Bundle
 import android.provider.BaseColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -25,9 +29,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.github.mytv.core.tvfocus.LocalTvFocus
@@ -40,6 +48,7 @@ import com.github.mytv.core.designsystem.R as DsR
 class ConfirmChannelActivity : ComponentActivity() {
     private var packageName: String? = null
     private var channelKey: String? = null
+    private var channelName: String? = null
     private val externalUi = ExternalUi(
         page = "home",
         overlay = "confirm_channel",
@@ -76,7 +85,42 @@ class ConfirmChannelActivity : ComponentActivity() {
                             .semantics { testTagsAsResourceId = true },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(20.dp),
+                        ) {
+                            // 请求方是谁、哪个频道：应用图标、应用名与频道名都是数据，不是说明文字
+                            val appIcon = remember { requesterIcon() }
+                            if (appIcon != null) {
+                                Image(
+                                    bitmap = remember(appIcon) { appIcon.asImageBitmap() },
+                                    contentDescription = null,
+                                    modifier = Modifier.size(72.dp).clip(RoundedCornerShape(18.dp)),
+                                )
+                            }
+                            val appName = remember { requesterLabel() }
+                            if (!appName.isNullOrBlank()) {
+                                Text(
+                                    text = appName,
+                                    color = Color.White.copy(alpha = 0.72f),
+                                    fontSize = 18.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            val name = channelName
+                            if (!name.isNullOrBlank()) {
+                                Text(
+                                    text = name,
+                                    color = Color.White,
+                                    fontSize = 28.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.width(520.dp),
+                                )
+                            }
                             ConfirmButton("confirm_channel:allow", stringResource(DsR.string.confirm_show)) {
                                 finishWith(Activity.RESULT_OK, "approved")
                             }
@@ -109,6 +153,7 @@ class ConfirmChannelActivity : ComponentActivity() {
                     BaseColumns._ID,
                     TvContract.Channels.COLUMN_PACKAGE_NAME,
                     TvContract.Channels.COLUMN_INTERNAL_PROVIDER_ID,
+                    TvContract.Channels.COLUMN_DISPLAY_NAME,
                 ),
                 null,
                 null,
@@ -118,10 +163,34 @@ class ConfirmChannelActivity : ComponentActivity() {
                     if (cursor.getLong(0) != channelId) continue
                     packageName = cursor.getString(1)
                     channelKey = cursor.getString(2).orEmpty().ifEmpty { "#$channelId" }
+                    channelName = cursor.getString(3)
                     break
                 }
             }
         } catch (_: Exception) {
+        }
+    }
+
+    private fun requesterLabel(): String? {
+        val pkg = packageName ?: return null
+        return try {
+            packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun requesterIcon(): Bitmap? {
+        val pkg = packageName ?: return null
+        return try {
+            val drawable = packageManager.getApplicationIcon(pkg)
+            val px = (72 * resources.displayMetrics.density).toInt().coerceAtLeast(1)
+            val bitmap = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+            drawable.setBounds(0, 0, px, px)
+            drawable.draw(Canvas(bitmap))
+            bitmap
+        } catch (_: Exception) {
+            null
         }
     }
 

@@ -73,13 +73,13 @@ fun ChannelsPage(
         Text(
             text = stringResource(DsR.string.manage_channels),
             color = Color.White,
-            fontSize = 30.sp,
+            fontSize = 22.sp,
             fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(start = RowLeft, top = 40.dp),
+            modifier = Modifier.padding(start = RowLeft, top = 96.dp),
         )
         Column(
             modifier = Modifier
-                .padding(start = RowLeft, top = 92.dp)
+                .padding(start = RowLeft, top = 140.dp)
                 .width(520.dp)
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
@@ -111,7 +111,7 @@ fun ChannelsPage(
                 channel = focusedChannel,
                 appLabel = appOf(focusedChannel.packageName)?.label.orEmpty(),
                 programs = programs[focusedChannel.rowId].orEmpty().take(3),
-                modifier = Modifier.padding(start = 618.dp, top = 92.dp),
+                modifier = Modifier.padding(start = 618.dp, top = 140.dp),
             )
         }
     }
@@ -220,28 +220,33 @@ private fun ChannelRow(
                 .padding(start = 16.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = channel.title,
-                color = Color.White,
-                fontSize = 14.5.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            if (state == "pending") {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
-                    text = stringResource(R.string.channel_pending),
-                    color = Color(0xFF2A1A00),
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .padding(start = 10.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFFF5B640))
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                    text = channel.title,
+                    color = Color.White,
+                    fontSize = 14.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
+                if (state == "pending") {
+                    Text(
+                        text = stringResource(R.string.channel_pending),
+                        color = Color(0xFF2A1A00),
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .padding(start = 10.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFFF5B640))
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
             }
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.width(12.dp))
             val on = state == "approved"
             Box(
                 modifier = Modifier
