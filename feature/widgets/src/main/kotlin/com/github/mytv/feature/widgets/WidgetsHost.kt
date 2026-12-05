@@ -1,6 +1,7 @@
 package com.github.mytv.feature.widgets
 
 import android.app.Activity
+import android.content.Context
 import android.appwidget.AppWidgetProviderInfo
 import com.github.mytv.data.widgets.BuiltinWidgets
 import com.github.mytv.data.widgets.WidgetBinding
@@ -23,7 +24,27 @@ import kotlinx.coroutines.launch
 class WidgetsHost(
     val repository: WidgetsRepository,
     private val scope: CoroutineScope,
+    context: Context,
 ) {
+
+    /** 本机授权（v4 §05）。 */
+    val localAuth = LocalAuthController(context, scope)
+
+    private val authPrefs = context.applicationContext.getSharedPreferences("widgets_auth", Context.MODE_PRIVATE)
+    private val _bindGranted = MutableStateFlow(
+        if (authPrefs.contains(KEY_GRANTED)) authPrefs.getBoolean(KEY_GRANTED, false) else null,
+    )
+
+    /**
+     * 桌面能否直接绑定第三方小组件：最近一次真实绑定的结果（直接绑定成功、授权完成为 true，
+     * 需要授权为 false）；还没绑定过时为 null。桌面设置的「小组件授权」行据此显示状态。
+     */
+    val bindGranted: StateFlow<Boolean?> = _bindGranted.asStateFlow()
+
+    private fun noteGrant(granted: Boolean) {
+        _bindGranted.value = granted
+        authPrefs.edit().putBoolean(KEY_GRANTED, granted).apply()
+    }
 
     private val _ui = MutableStateFlow(WidgetsUiState(bindings = repository.bindings.value))
     val ui: StateFlow<WidgetsUiState> = _ui.asStateFlow()
@@ -75,11 +96,13 @@ class WidgetsHost(
         val info = repository.findProvider(providerTag) ?: return
         when (val result = repository.allocateAndBind(info)) {
             is WidgetBindResult.Bound -> {
+                noteGrant(true)
                 pendingInfo = info
                 continueAfterBind(info, result.appWidgetId)
             }
 
             is WidgetBindResult.NeedsGrant -> {
+                noteGrant(false)
                 pendingInfo = info
                 // 没有系统确认界面时走授权指令页，ID 等授权完成后再分配：未绑定的 ID 会以空 provider
                 // 留在系统里，API 28 上无障碍取根节点会因此崩溃
@@ -93,7 +116,7 @@ class WidgetsHost(
                     it.copy(
                         overlay = WidgetOverlay.AUTH,
                         pending = PendingWidget(providerTag, id, false),
-                        pendingFocusTag = "picker:auth:adb",
+                        pendingFocusTag = "picker:auth:local",
                     )
                 }
             }
@@ -184,17 +207,118 @@ class WidgetsHost(
         }
     }
 
-    fun authBack() {
+    /** 授权面板 →「其他方式」。 */
+    fun authShowOther() {
         _ui.update {
-            it.copy(overlay = WidgetOverlay.AUTH, pendingFocusTag = "picker:auth:adb")
+            it.copy(overlay = WidgetOverlay.OTHER, pendingFocusTag = "picker:auth:adb")
         }
     }
 
+    /** 电脑授权页返回「其他方式」，「其他方式」返回授权面板。 */
+    fun authBack() {
+        _ui.update {
+            if (it.overlay == WidgetOverlay.ADB) {
+                it.copy(overlay = WidgetOverlay.OTHER, pendingFocusTag = "picker:auth:adb")
+            } else {
+                it.copy(overlay = WidgetOverlay.AUTH, pendingFocusTag = "picker:auth:local")
+            }
+        }
+    }
+
+    /** 授权面板 →「在本机授权」：进入本机授权页，完成后添加刚选的小组件。 */
+    fun authLocal() {
+        localAuth.start(LocalAuthOrigin.WIDGETS) { bindPendingAfterGrant() }
+        _ui.update { it.copy(overlay = WidgetOverlay.LOCAL_AUTH, pendingFocusTag = null) }
+    }
+
+    /** 本机授权页的「其他方式」。 */
+    fun localAuthOther() {
+        localAuth.stop()
+        _ui.update { it.copy(overlay = WidgetOverlay.OTHER, pendingFocusTag = "picker:auth:adb") }
+    }
+
+    /** 本机授权页的 BACK：回到授权面板。 */
+    fun localAuthBack() {
+        localAuth.stop()
+        _ui.update { it.copy(overlay = WidgetOverlay.AUTH, pendingFocusTag = "picker:auth:local") }
+    }
+
+    /** 本机授权页的「完成」：继续添加刚才选的小组件（配置页或直接放到网格）。 */
+    fun localAuthDone() {
+        val pending = _ui.value.pending
+        val info = pendingInfo
+        localAuth.stop()
+        if (pending != null && info != null && pending.appWidgetId >= 0) {
+            continueAfterBind(info, pending.appWidgetId)
+        } else {
+            _ui.update {
+                it.copy(overlay = WidgetOverlay.NONE, pending = null, pendingFocusTag = "widget:add")
+            }
+        }
+    }
+
+    /** 桌面设置里没有待添加的小组件时，「其他方式」直接打开。 */
+    fun showOtherStandalone() {
+        pendingInfo = null
+        _ui.update {
+            it.copy(
+                overlay = WidgetOverlay.OTHER,
+                pending = null,
+                menuBindingId = null,
+                edit = null,
+                pendingFocusTag = "picker:auth:adb",
+            )
+        }
+    }
+
+    /** 从桌面设置进入本机授权：用任一已安装的 provider 试绑一次来验证。 */
+    fun startLocalAuthFromSettings() {
+        localAuth.start(LocalAuthOrigin.SETTINGS) { probeBindGrant() ?: true }
+    }
+
+    fun stopLocalAuth() {
+        localAuth.stop()
+    }
+
+    /**
+     * 桌面是否已能直接绑定第三方小组件：分配一个 ID，用第一个已安装的 provider 试绑后立即释放。
+     * 没有第三方 provider 时无法判断，返回 null。
+     */
+    fun probeBindGrant(): Boolean? {
+        val info = repository.installedProviders.value.firstOrNull() ?: return null
+        val id = repository.allocateId()
+        if (id < 0) return false
+        val ok = repository.retryBind(id, info)
+        repository.releaseAppWidgetId(id)
+        noteGrant(ok)
+        return ok
+    }
+
+    /** 授权命令执行后：为等待中的小组件分配 ID 并真实绑定，成功即验证通过。 */
+    private fun bindPendingAfterGrant(): Boolean {
+        val pending = _ui.value.pending ?: return false
+        val info = pendingInfo ?: return false
+        val id = if (pending.appWidgetId >= 0) pending.appWidgetId else repository.allocateId()
+        if (id < 0) return false
+        val ok = repository.retryBind(id, info)
+        _ui.update { it.copy(pending = pending.copy(appWidgetId = id)) }
+        if (ok) noteGrant(true)
+        return ok
+    }
+
     fun authDone() {
-        val pending = _ui.value.pending ?: return
-        val info = pendingInfo ?: return
+        val pending = _ui.value.pending
+        val info = pendingInfo
+        if (pending == null || info == null) {
+            // 从桌面设置进入、没有待添加的小组件：试绑一次确认授权已生效
+            if (probeBindGrant() != false) {
+                _ui.update { it.copy(overlay = WidgetOverlay.NONE, pendingFocusTag = "widget:add") }
+            }
+            return
+        }
         val id = if (pending.appWidgetId >= 0) pending.appWidgetId else repository.allocateId()
         if (id >= 0 && repository.retryBind(id, info)) {
+            noteGrant(true)
             continueAfterBind(info, id)
         } else {
             _ui.update {
@@ -204,6 +328,7 @@ class WidgetsHost(
     }
 
     fun authCancel() {
+        localAuth.stop()
         val pending = _ui.value.pending
         if (pending != null && !pending.reconfiguring) {
             repository.releaseAppWidgetId(pending.appWidgetId)
@@ -221,6 +346,7 @@ class WidgetsHost(
     // ---------------------------------------------------------------- 浮层返回
 
     fun dismissOverlay() {
+        localAuth.stop()
         val state = _ui.value
         val pending = state.pending
         if (pending != null && !pending.reconfiguring) {
@@ -243,6 +369,7 @@ class WidgetsHost(
     }
 
     fun onPageHidden() {
+        localAuth.stop()
         val pending = _ui.value.pending
         if (pending != null && !pending.reconfiguring) {
             repository.releaseAppWidgetId(pending.appWidgetId)
@@ -531,4 +658,7 @@ class WidgetsHost(
         }
     }
 
+    private companion object {
+        const val KEY_GRANTED = "bind_granted"
+    }
 }

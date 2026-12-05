@@ -9,6 +9,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -74,6 +76,16 @@ fun LauncherRoot(model: LauncherModel) {
     val tier = model.glassTier
     val hazeState = rememberHazeState()
     val widgetsHost = com.github.mytv.feature.widgets.rememberWidgetsHost(model.widgetsRepository)
+    val widgetBindGranted by widgetsHost.bindGranted.collectAsState()
+    DisposableEffect(widgetsHost) {
+        StateHub.localAuthProvider = { widgetsHost.localAuth.ui.value.toJson() }
+        // 本机授权里可能一并授予了 READ_TV_LISTINGS（v4 §5.5）
+        widgetsHost.localAuth.onGranted = { model.recheckTvListings() }
+        onDispose {
+            StateHub.localAuthProvider = null
+            widgetsHost.localAuth.onGranted = null
+        }
+    }
     val hazeInput = remember(hazeState, tier) {
         if (tier == GlassTier.T1) {
             HazeInput.Sources(
@@ -510,6 +522,21 @@ fun LauncherRoot(model: LauncherModel) {
                 enabled = overlay == null,
                 onExtend = model::openParentPin,
             )
+            "local_auth" -> {
+                DisposableEffect(Unit) {
+                    widgetsHost.startLocalAuthFromSettings()
+                    onDispose { widgetsHost.stopLocalAuth() }
+                }
+                com.github.mytv.feature.widgets.LocalAuthPage(
+                    controller = widgetsHost.localAuth,
+                    onOther = {
+                        widgetsHost.stopLocalAuth()
+                        model.switchPage("widgets")
+                        widgetsHost.showOtherStandalone()
+                    },
+                    onDone = model::closeLocalAuth,
+                )
+            }
             "channels" -> com.github.mytv.feature.home.ChannelsPage(
                 channels = model.manageChannels(),
                 approvals = model.channelApprovals,
@@ -540,13 +567,19 @@ fun LauncherRoot(model: LauncherModel) {
                     onOrganizer = model::openOrganizer,
                     onUpdate = model::openUpdate,
                     updateValue = model.updateSummary(),
+                    onWidgetAuth = model::openLocalAuth,
+                    widgetAuthValue = when (widgetBindGranted) {
+                        true -> stringResource(R.string.widget_auth_granted)
+                        false -> stringResource(R.string.widget_auth_missing)
+                        null -> ""
+                    },
                 )
             }
         }
 
         TopBar(
             page = page,
-            overlayOpen = overlay != null ||
+            overlayOpen = overlay != null || page == "local_auth" ||
                 (page == "widgets" && model.widgetsUiState.overlayWire != null),
             clockText = model.clockText,
             tier = tier,
@@ -561,7 +594,7 @@ fun LauncherRoot(model: LauncherModel) {
             weatherIsDay = model.weatherIsDay,
             backdrop = model.backdropSource,
             highContrast = model.highContrastFocus,
-            hidden = page == "home" && homeLayoutNow?.browse == true,
+            hidden = (page == "home" && homeLayoutNow?.browse == true) || page == "local_auth",
             lift = (homeLayoutNow?.lift ?: 0f).dp,
         )
 

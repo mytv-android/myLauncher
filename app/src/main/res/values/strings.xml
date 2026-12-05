@@ -2,6 +2,8 @@
 <resources>
     <string name="app_name">myLauncher</string>
     <string name="glass_downgraded">玻璃效果已改为冻结模糊</string>
+    <string name="widget_auth_granted">已授予</string>
+    <string name="widget_auth_missing">未授予</string>
     <string name="update_title">更新</string>
     <string name="update_new_version">有新版本 %1$s</string>
     <string name="update_latest">已是最新版本</string>

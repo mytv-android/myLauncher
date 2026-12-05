@@ -108,7 +108,8 @@ private val WidgetShape = RoundedCornerShape(24.dp)
 @Composable
 fun rememberWidgetsHost(repository: WidgetsRepository): WidgetsHost {
     val scope = rememberCoroutineScope()
-    return remember(repository) { WidgetsHost(repository, scope) }
+    val context = LocalContext.current
+    return remember(repository) { WidgetsHost(repository, scope, context) }
 }
 
 /**
@@ -176,7 +177,8 @@ fun WidgetsScreen(
         when {
             ui.edit != null -> host.cancelEdit()
             ui.innerFocusId != null -> host.exitInner()
-            ui.overlay == WidgetOverlay.ADB -> host.authBack()
+            ui.overlay == WidgetOverlay.ADB || ui.overlay == WidgetOverlay.OTHER -> host.authBack()
+            ui.overlay == WidgetOverlay.LOCAL_AUTH -> host.localAuthBack()
             else -> host.dismissOverlay()
         }
     }

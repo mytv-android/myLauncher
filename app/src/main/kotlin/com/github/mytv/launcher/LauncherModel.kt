@@ -1854,6 +1854,10 @@ class LauncherModel(context: Context) {
             closeUpdate()
             return
         }
+        if (page == "local_auth") {
+            closeLocalAuth()
+            return
+        }
         if (page == "settings" || page == "apps" || page == "widgets" || page == "channels") {
             val target = if (page == "channels") "manage_channels" else "nav:home"
             page = "home"
@@ -2200,6 +2204,22 @@ class LauncherModel(context: Context) {
         channelRepo.setApproval(pkg, key, if (current == "approved") "denied" else "approved")
     }
 
+    /** 桌面设置 →「小组件授权」：本机授权页（v4 §5.3）。 */
+    fun openLocalAuth() {
+        overlay = null
+        page = "local_auth"
+        homeReset = false
+        persistSoon()
+    }
+
+    /** 本机授权页结束（完成或离开），回到桌面设置的「小组件授权」行。 */
+    fun closeLocalAuth() {
+        if (page != "local_auth") return
+        page = "settings"
+        focus.request("settings:widget_auth")
+        persistSoon()
+    }
+
     fun openManageChannels() {
         overlay = null
         page = "channels"
@@ -2299,8 +2319,10 @@ class LauncherModel(context: Context) {
         val heroShown = page == "home" && restrictedMode != "elders" && (heroItem != null || moment != null)
         // v4 §3.6：顶栏、Hero、第一行与排第二的应用行是 Hero 态，第三行起是浏览态
         val heroMode = heroShown && entry != null && !homeLayout(homeRows(), entry.tag, homeReset).browse
+        // 从小组件选择器进入的本机授权画在小组件页之上，状态接口里同样是页面 local_auth
+        val widgetWire = if (page == "widgets") widgetsUiState.overlayWire else null
         return LauncherSnapshot(
-            page = page,
+            page = if (widgetWire == "local_auth") "local_auth" else page,
             mode = idleMode ?: if (heroMode) "hero" else "browse",
             focus = entry?.let {
                 FocusSnapshot(
@@ -2339,7 +2361,7 @@ class LauncherModel(context: Context) {
                 (organizerState.pendingConnection?.id ?: "") + "|" + organizerState.sessions.size,
             widgetsRevision = widgetsRepository.bindings.value.size * 1000 +
                 widgetsRepository.bindings.value.sumOf { it.appWidgetId },
-            overlay = overlay ?: if (page == "widgets") widgetsUiState.overlayWire else null,
+            overlay = overlay ?: widgetWire?.takeIf { it != "local_auth" },
             theme = ThemeSnapshot(
                 seed = theme.seed,
                 sourceKey = theme.sourceKey,
@@ -2388,6 +2410,7 @@ class LauncherModel(context: Context) {
         "apps" -> appsLoaded && apps.isNotEmpty()
         "settings" -> appsLoaded
         "channels" -> true
+        "local_auth" -> true
         else -> true
     }
 
@@ -2406,6 +2429,7 @@ class LauncherModel(context: Context) {
         "apps" -> appsGridItems().firstOrNull()?.tag ?: "nav:apps"
         "widgets" -> "widget:builtin:clock"
         "kids_lock" -> "kids_lock:extend15"
+        "local_auth" -> "local_auth:other"
         "settings" -> if (settingsUpdateOpen) {
             when {
                 updateState.permissionRequired -> "update:settings"
@@ -2434,6 +2458,7 @@ class LauncherModel(context: Context) {
                 else -> false
             }
             "channels" -> tag.startsWith("channels:") || tag == "nav:home"
+            "local_auth" -> tag.startsWith("local_auth:")
             "apps" -> when {
                 tag.startsWith("app:") -> appsGridItems().any { it.tag == tag }
                 tag.startsWith("folder:") -> appsGridItems().any { it.tag == tag }
@@ -2443,7 +2468,8 @@ class LauncherModel(context: Context) {
             "kids_lock" -> tag == "kids_lock:extend15"
             "settings" -> when {
                 settingsUpdateOpen && tag in setOf("update:install", "update:settings", "update:back") -> true
-                tag == "settings" || tag == "settings:hidden_apps" || tag == "settings:update" -> true
+                tag == "settings" || tag == "settings:hidden_apps" || tag == "settings:update" ||
+                    tag == "settings:widget_auth" -> true
                 tag.startsWith("hidden:") -> settingsHiddenExpanded &&
                     hiddenAppEntries().any { "hidden:${it.tag}" == tag }
                 else -> false

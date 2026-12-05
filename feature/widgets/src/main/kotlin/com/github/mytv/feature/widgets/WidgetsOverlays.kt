@@ -121,9 +121,23 @@ fun WidgetsOverlayLayer(
         WidgetOverlay.AUTH -> SidePanel(tier, colors, input, host::authCancel, "picker", modifier) {
             PanelHeader(stringResource(R.string.widgets_add), colors)
             Note(stringResource(R.string.widget_auth_title), stringResource(R.string.widget_auth_body), colors)
+            SoloRow("picker:auth:local", stringResource(R.string.widget_auth_local), colors, host::authLocal)
+            SoloRow("picker:auth:other", stringResource(R.string.widget_auth_other), colors, host::authShowOther)
+            SoloRow("picker:auth:cancel", stringResource(R.string.cancel), colors, host::authCancel)
+        }
+
+        WidgetOverlay.OTHER -> SidePanel(tier, colors, input, host::authBack, "picker", modifier) {
+            PanelHeader(stringResource(R.string.widget_auth_other), colors)
             SoloRow("picker:auth:adb", stringResource(R.string.widget_auth_adb), colors, host::authShowAdb)
             SoloRow("picker:auth:cancel", stringResource(R.string.cancel), colors, host::authCancel)
         }
+
+        WidgetOverlay.LOCAL_AUTH -> LocalAuthPage(
+            controller = host.localAuth,
+            onOther = host::localAuthOther,
+            onDone = host::localAuthDone,
+            modifier = modifier,
+        )
 
         WidgetOverlay.ADB -> SidePanel(tier, colors, input, host::dismissOverlay, "picker", modifier) {
             PanelHeader(stringResource(R.string.widgets_add), colors)

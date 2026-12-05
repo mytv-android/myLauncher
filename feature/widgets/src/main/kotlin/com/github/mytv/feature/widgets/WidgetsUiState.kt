@@ -8,7 +8,11 @@ enum class WidgetOverlay {
     NONE,
     PICKER,
     AUTH,
+    /** 「其他方式」：用电脑授权（Shizuku 可用时也在这里）。 */
+    OTHER,
     ADB,
+    /** 本机授权页（v4 §05），状态接口里是页面 `local_auth`。 */
+    LOCAL_AUTH,
     MENU,
 }
 
@@ -56,6 +60,7 @@ data class WidgetsUiState(
         get() = when (overlay) {
             WidgetOverlay.NONE -> null
             WidgetOverlay.MENU -> "menu"
+            WidgetOverlay.LOCAL_AUTH -> "local_auth"
             else -> "picker"
         }
 }

@@ -91,6 +91,8 @@ fun SettingsPage(
     onOrganizer: () -> Unit = {},
     onUpdate: () -> Unit = {},
     updateValue: String = "",
+    onWidgetAuth: () -> Unit = {},
+    widgetAuthValue: String = "",
     modifier: Modifier = Modifier,
 ) {
     Box(
@@ -129,6 +131,13 @@ fun SettingsPage(
                     label = stringResource(DsR.string.organizer_transfer),
                     enabled = enabled,
                     onClick = onOrganizer,
+                )
+                SettingsRow(
+                    tag = "settings:widget_auth",
+                    label = stringResource(DsR.string.widget_authorize),
+                    value = widgetAuthValue,
+                    enabled = enabled,
+                    onClick = onWidgetAuth,
                 )
                 SettingsRow(
                     tag = "settings:update",

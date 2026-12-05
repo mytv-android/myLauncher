@@ -48,7 +48,20 @@ class LoopbackAdb(private val signer: AdbSigner, private val port: Int = 5555) {
         onAwaitingUser: () -> Unit = {},
         authTimeoutMs: Int = 60_000,
         lastMayDisconnect: Boolean = false,
-    ): List<String> = withContext(Dispatchers.IO) {
+    ): List<String> = session(onAwaitingUser, authTimeoutMs) {
+        commands.mapIndexed { i, cmd -> shell(cmd, mayDisconnect = lastMayDisconnect && i == commands.lastIndex) }
+    }
+
+    /**
+     * One authenticated connection for [block]; the caller can check results between commands
+     * (approval is per connection, so a second session would ask the user again).
+     * Runs on the IO dispatcher; the socket is closed when [block] returns, throws or is cancelled.
+     */
+    suspend fun <T> session(
+        onAwaitingUser: () -> Unit = {},
+        authTimeoutMs: Int = 60_000,
+        block: suspend AdbShell.() -> T,
+    ): T = withContext(Dispatchers.IO) {
         Socket().use { socket ->
             // Closing the socket is the only way to unblock a read when the caller is cancelled.
             val closer = launch(start = CoroutineStart.UNDISPATCHED) {
@@ -68,9 +81,12 @@ class LoopbackAdb(private val signer: AdbSigner, private val port: Int = 5555) {
                 val session = Session(socket, BufferedInputStream(socket.getInputStream()), socket.getOutputStream())
                 session.authenticate(onAwaitingUser, authTimeoutMs)
                 socket.soTimeout = COMMAND_TIMEOUT_MS
-                commands.mapIndexed { i, cmd ->
-                    session.shell(i + 1, cmd, mayDisconnect = lastMayDisconnect && i == commands.lastIndex)
+                var nextId = 1
+                val shell = object : AdbShell {
+                    override fun shell(command: String, mayDisconnect: Boolean): String =
+                        session.shell(nextId++, command, mayDisconnect)
                 }
+                shell.block()
             } catch (e: IOException) {
                 ensureActive()
                 throw e
@@ -173,4 +189,10 @@ class LoopbackAdb(private val signer: AdbSigner, private val port: Int = 5555) {
         const val COMMAND_TIMEOUT_MS = 15_000
         const val MAX_AUTH_MESSAGES = 16
     }
+}
+
+/** Shell access inside one [LoopbackAdb.session]. Each call opens its own `shell:` stream. */
+interface AdbShell {
+    /** [mayDisconnect]: the command may end the connection (e.g. turning adb off); a closed socket is then success. */
+    fun shell(command: String, mayDisconnect: Boolean = false): String
 }
