@@ -2,4 +2,25 @@
 <resources>
     <string name="app_name">myLauncher</string>
     <string name="glass_downgraded">玻璃效果已改为冻结模糊</string>
+    <string name="update_title">更新</string>
+    <string name="update_new_version">有新版本 %1$s</string>
+    <string name="update_latest">已是最新版本</string>
+    <string name="update_download_install">下载并安装</string>
+    <string name="update_cannot_install">无法安装</string>
+    <string name="update_version">版本 %1$s</string>
+    <string name="update_downloading">正在下载 %1$d%%</string>
+    <string name="update_waiting_install">等待安装</string>
+    <string name="update_installing">正在安装</string>
+    <string name="update_go_settings">去设置</string>
+    <string name="update_unknown_sources">未允许安装未知应用</string>
+    <string name="update_signature_diff">签名与已安装的版本不同</string>
+    <string name="update_version_low">版本低于已安装的版本</string>
+    <string name="update_unreadable">无法读取安装包</string>
+    <string name="update_storage">空间不足</string>
+    <string name="update_abi">不支持这台电视的处理器</string>
+    <string name="update_cancelled">已取消</string>
+    <string name="update_back">返回</string>
+    <string name="install_notification_title">安装</string>
+    <string name="install_notification_text">等待安装</string>
+    <string name="install_notification_channel">安装</string>
 </resources>

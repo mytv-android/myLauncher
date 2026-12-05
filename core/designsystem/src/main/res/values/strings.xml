@@ -32,6 +32,7 @@
     <string name="pin_enter">输入 PIN</string>
     <string name="pin_wrong">PIN 不正确</string>
     <string name="settings_title">桌面设置</string>
+    <string name="settings_update">更新</string>
     <string name="settings_hidden_apps">已隐藏的应用</string>
     <string name="settings_restore">恢复</string>
     <string name="settings_high_contrast">高对比焦点框</string>

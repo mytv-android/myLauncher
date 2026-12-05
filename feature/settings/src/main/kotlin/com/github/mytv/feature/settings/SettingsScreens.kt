@@ -89,6 +89,8 @@ fun SettingsPage(
     onToggleHighContrast: () -> Unit,
     onRestore: (com.github.mytv.data.apps.AppEntry) -> Unit,
     onOrganizer: () -> Unit = {},
+    onUpdate: () -> Unit = {},
+    updateValue: String = "",
     modifier: Modifier = Modifier,
 ) {
     Box(
@@ -127,6 +129,13 @@ fun SettingsPage(
                     label = stringResource(DsR.string.organizer_transfer),
                     enabled = enabled,
                     onClick = onOrganizer,
+                )
+                SettingsRow(
+                    tag = "settings:update",
+                    label = stringResource(DsR.string.settings_update),
+                    value = updateValue,
+                    enabled = enabled,
+                    onClick = onUpdate,
                 )
                 if (expanded) {
                     for (app in hiddenApps) {

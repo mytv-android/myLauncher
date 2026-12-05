@@ -1,0 +1,386 @@
+package com.github.mytv.core.update
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageInstaller
+import android.os.Build
+import com.github.mytv.core.install.SelfUpdateInstaller
+import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+data class UpdateInstallResult(
+    val status: Int,
+    val failure: UpdateInstallFailure?,
+)
+
+object UpdateInstallEvents {
+    private val _events = MutableSharedFlow<UpdateInstallResult>(extraBufferCapacity = 16)
+    val events = _events.asSharedFlow()
+
+    fun publish(result: UpdateInstallResult) {
+        _events.tryEmit(result)
+    }
+}
+
+class UpdateManager(
+    context: Context,
+    resultIntent: Intent,
+    private val feed: UpdateFeed = HttpUpdateFeed(),
+    private val downloader: UpdateDownloader = UpdateDownloader(File(context.filesDir, "updates")),
+    private val metadataReader: ApkMetadataReader = AndroidApkMetadataReader(context),
+    private val now: () -> Long = System::currentTimeMillis,
+) {
+    private val appContext = context.applicationContext
+    private val installer = SelfUpdateInstaller(appContext, resultIntent)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val schedule = UpdateSchedule()
+    private val operationMutex = Mutex()
+    private val started = AtomicBoolean(false)
+    private val _state = MutableStateFlow(UpdateState())
+    val state: StateFlow<UpdateState> = _state.asStateFlow()
+
+    private var currentUrl = ""
+    private var preparedApk: File? = null
+    private var loopJob: Job? = null
+    private var checkJob: Job? = null
+    private var settingsAttempts = 0
+    private var settingsReturnPending = false
+
+    var onCheckStarted: () -> Unit = {}
+
+    fun start() {
+        if (!started.compareAndSet(false, true)) return
+        installer.abandonStale()
+        scope.launch {
+            UpdateInstallEvents.events.collect(::applyInstallResult)
+        }
+        val storedResult = UpdateInstallStore.consume(appContext)
+        val url = configuredUrl()
+        if (url.isBlank()) {
+            if (storedResult == null) {
+                _state.value = UpdateState()
+            } else {
+                storedResult.let(::applyInstallResult)
+            }
+            return
+        }
+        currentUrl = url
+        val initialCheck = check(forceStartup = true)
+        scope.launch {
+            initialCheck?.join()
+            storedResult?.let(::applyInstallResult)
+            if (isActive && currentUrl == url) startLoop()
+        }
+    }
+
+    fun onUrlChanged(url: String) {
+        val normalized = url.trim()
+        if (normalized == currentUrl) return
+        currentUrl = normalized
+        loopJob?.cancel()
+        checkJob?.cancel()
+        preparedApk = null
+        _state.value = UpdateState()
+        if (normalized.isBlank()) return
+        val initialCheck = check(forceStartup = true)
+        scope.launch {
+            initialCheck?.join()
+            if (isActive && currentUrl == normalized) startLoop()
+        }
+    }
+
+    fun downloadAndInstall() {
+        val manifest = _state.value.available ?: return
+        scope.launch {
+            operationMutex.withLock {
+                if (_state.value.state == "downloading") return@withLock
+                _state.value = _state.value.copy(
+                    state = "downloading",
+                    lastError = null,
+                    progressPercent = 0,
+                    permissionRequired = false,
+                    installStage = UpdateInstallStage.DOWNLOADING,
+                    installFailure = null,
+                )
+                val downloaded = try {
+                    downloader.download(manifest) { percent ->
+                        _state.value = _state.value.copy(progressPercent = percent)
+                    }
+                } catch (_: Throwable) {
+                    _state.value = _state.value.copy(
+                        state = "error",
+                        lastError = UpdateError.NETWORK,
+                        progressPercent = null,
+                        installStage = UpdateInstallStage.IDLE,
+                    )
+                    return@withLock
+                }
+
+                val installed = metadataReader.installed(appContext.packageName)
+                val apk = metadataReader.read(downloaded.file)
+                if (installed == null || apk == null) {
+                    downloaded.file.delete()
+                    _state.value = _state.value.copy(
+                        state = "error",
+                        lastError = UpdateError.PACKAGE,
+                        progressPercent = null,
+                        installStage = UpdateInstallStage.IDLE,
+                    )
+                    return@withLock
+                }
+                val error = verifyUpdateAndDelete(
+                    installed = installed,
+                    sdkInt = Build.VERSION.SDK_INT,
+                    manifest = manifest,
+                    apk = apk,
+                    file = downloaded.file,
+                    actualSize = downloaded.size,
+                    actualSha256 = downloaded.sha256,
+                )
+                if (error != null) {
+                    _state.value = _state.value.copy(
+                        state = "error",
+                        lastError = error,
+                        progressPercent = null,
+                        installStage = UpdateInstallStage.IDLE,
+                    )
+                    return@withLock
+                }
+
+                preparedApk = downloaded.file
+                _state.value = _state.value.copy(
+                    state = "ready",
+                    lastError = null,
+                    progressPercent = 100,
+                    permissionRequired = !canInstallPackages(),
+                    installStage = UpdateInstallStage.IDLE,
+                    installFailure = null,
+                    notes = manifest.notesAfter(installed.versionCode),
+                )
+                if (canInstallPackages()) installPrepared()
+            }
+        }
+    }
+
+    fun retryAfterSettings(): Boolean {
+        if (!settingsReturnPending || settingsAttempts <= 0) return false
+        settingsReturnPending = false
+        if (!_state.value.permissionRequired || !canInstallPackages()) return false
+        val apk = preparedApk ?: return false
+        scope.launch {
+            operationMutex.withLock {
+                if (preparedApk == apk && canInstallPackages()) installPrepared()
+            }
+        }
+        return true
+    }
+
+    fun openUnknownSourcesSettings(): Boolean {
+        if (settingsAttempts >= MAX_SETTINGS_ATTEMPTS) return false
+        val intents = if (Build.VERSION.SDK_INT >= 26) {
+            listOf(
+                android.content.Intent(
+                    android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    android.net.Uri.parse("package:${appContext.packageName}"),
+                ),
+                android.content.Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES),
+                android.content.Intent(
+                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.parse("package:${appContext.packageName}"),
+                ),
+                android.content.Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS),
+            )
+        } else {
+            listOf(android.content.Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS))
+        }
+        for (intent in intents) {
+            val resolves = runCatching { intent.resolveActivity(appContext.packageManager) != null }.getOrDefault(false)
+            if (!resolves) continue
+            val opened = runCatching {
+                appContext.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            }.isSuccess
+            if (opened) {
+                settingsAttempts++
+                settingsReturnPending = true
+                return true
+            }
+        }
+        return false
+    }
+
+    fun canInstallPackages(): Boolean = Build.VERSION.SDK_INT < 26 ||
+        appContext.packageManager.canRequestPackageInstalls()
+
+    fun silentInstallExpected(): Boolean {
+        if (Build.VERSION.SDK_INT < 31) return false
+        val installingPackage = if (Build.VERSION.SDK_INT >= 30) {
+            appContext.packageManager.getInstallSourceInfo(appContext.packageName).installingPackageName
+        } else {
+            @Suppress("DEPRECATION")
+            appContext.packageManager.getInstallerPackageName(appContext.packageName)
+        }
+        return installingPackage == appContext.packageName
+    }
+
+    fun dispose() {
+        scope.cancel()
+    }
+
+    private fun configuredUrl(): String = appContext
+        .getSharedPreferences("launcher_settings", Context.MODE_PRIVATE)
+        .getString("update_url", DEFAULT_UPDATE_URL)
+        .orEmpty()
+        .trim()
+
+    private fun check(forceStartup: Boolean): Job? {
+        val url = currentUrl
+        if (url.isBlank()) return null
+        checkJob?.cancel()
+        checkJob = scope.launch {
+            operationMutex.withLock {
+                if (url != currentUrl) return@withLock
+                if (!forceStartup && !schedule.isDue(now())) return@withLock
+                onCheckStarted()
+                _state.value = _state.value.copy(
+                    state = "checking",
+                    lastError = null,
+                    progressPercent = null,
+                    installFailure = null,
+                )
+                val manifest = try {
+                    feed.fetch(url)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Throwable) {
+                    schedule.recordFailure(now())
+                    _state.value = _state.value.copy(
+                        state = "error",
+                        lastError = UpdateError.NETWORK,
+                        installStage = UpdateInstallStage.IDLE,
+                    )
+                    return@withLock
+                }
+                if (url != currentUrl) return@withLock
+                schedule.recordSuccess(now())
+                val installed = metadataReader.installed(appContext.packageName)
+                if (installed == null) {
+                    _state.value = _state.value.copy(
+                        state = "error",
+                        lastError = UpdateError.PACKAGE,
+                    )
+                    return@withLock
+                }
+                when {
+                    manifest.minSdk > Build.VERSION.SDK_INT -> _state.value = _state.value.copy(
+                        state = "error",
+                        lastError = UpdateError.VERSION,
+                    )
+                    manifest.versionCode <= installed.versionCode -> _state.value = UpdateState(
+                        state = "idle",
+                        upToDate = true,
+                    )
+                    else -> _state.value = UpdateState(
+                        state = "available",
+                        available = manifest,
+                        notes = manifest.notesAfter(installed.versionCode),
+                    )
+                }
+            }
+        }
+        return checkJob
+    }
+
+    private fun startLoop() {
+        loopJob?.cancel()
+        loopJob = scope.launch {
+            while (isActive) {
+                val delayMillis = schedule.nextDelayMillis(now()).coerceAtLeast(1_000L)
+                delay(delayMillis)
+                check(forceStartup = false)?.join()
+            }
+        }
+    }
+
+    private suspend fun installPrepared() {
+        val apk = preparedApk ?: return
+        if (!canInstallPackages()) {
+            _state.value = _state.value.copy(
+                state = "ready",
+                permissionRequired = true,
+                installStage = UpdateInstallStage.IDLE,
+            )
+            return
+        }
+        val silentExpected = silentInstallExpected()
+        _state.value = _state.value.copy(
+            state = "ready",
+            permissionRequired = false,
+            installStage = if (silentExpected) {
+                UpdateInstallStage.INSTALLING
+            } else {
+                UpdateInstallStage.WAITING_FOR_CONFIRMATION
+            },
+            installFailure = null,
+        )
+        try {
+            installer.install(apk)
+        } catch (_: SecurityException) {
+            _state.value = _state.value.copy(
+                permissionRequired = true,
+                installStage = UpdateInstallStage.IDLE,
+            )
+        } catch (_: Throwable) {
+            _state.value = _state.value.copy(
+                state = "error",
+                installStage = UpdateInstallStage.IDLE,
+                installFailure = UpdateInstallFailure.OTHER,
+            )
+        }
+    }
+
+    private fun applyInstallResult(result: UpdateInstallResult) {
+        UpdateInstallStore.clear(appContext)
+        installer.clearTrackedSession()
+        when (result.status) {
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> _state.value = _state.value.copy(
+                state = "ready",
+                permissionRequired = false,
+                installStage = UpdateInstallStage.WAITING_FOR_CONFIRMATION,
+                installFailure = null,
+            )
+            PackageInstaller.STATUS_SUCCESS -> {
+                preparedApk?.delete()
+                preparedApk = null
+                _state.value = UpdateState(state = "idle", upToDate = true)
+            }
+            else -> _state.value = _state.value.copy(
+                state = "error",
+                permissionRequired = result.failure == UpdateInstallFailure.UNKNOWN_SOURCES,
+                installStage = UpdateInstallStage.IDLE,
+                installFailure = result.failure,
+            )
+        }
+    }
+
+    companion object {
+        private const val MAX_SETTINGS_ATTEMPTS = 2
+        const val DEFAULT_UPDATE_URL =
+            "https://github.com/mytv-android/myLauncher/releases/latest/download/version.json"
+    }
+}

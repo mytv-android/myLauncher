@@ -94,6 +94,7 @@ dependencies {
     implementation(project(":data:restricted"))
     implementation(project(":core:diag"))
     implementation(project(":core:install"))
+    implementation(project(":core:update"))
     implementation(project(":feature:home"))
     implementation(project(":feature:apps"))
     implementation(project(":feature:settings"))

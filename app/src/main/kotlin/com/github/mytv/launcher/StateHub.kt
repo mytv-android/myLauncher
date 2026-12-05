@@ -25,6 +25,7 @@ data class Counters(
     var themeTransitions: Int = 0,
     var rowRecompositions: Int = 0,
     val widgetReloads: MutableMap<String, Int> = HashMap(),
+    var updateChecks: Int = 0,
 )
 
 data class ExternalUi(
@@ -48,6 +49,12 @@ object StateHub {
 
     @Volatile
     var widgetsProvider: (() -> JSONArray?)? = null
+
+    @Volatile
+    var updateProvider: (() -> JSONObject?)? = null
+
+    @Volatile
+    var installProvider: (() -> JSONObject?)? = null
 
     private val lock = Any()
     private var snapshot = LauncherSnapshot.EMPTY
@@ -83,6 +90,12 @@ object StateHub {
         }
     }
 
+    fun incrementUpdateCheck() {
+        synchronized(lock) {
+            counters.updateChecks++
+        }
+    }
+
     fun incrementRowRecomposition() {
         synchronized(lock) {
             counters.rowRecompositions++
@@ -98,6 +111,7 @@ object StateHub {
             counters.themeTransitions = 0
             counters.rowRecompositions = 0
             counters.widgetReloads.clear()
+            counters.updateChecks = 0
         }
     }
 
@@ -171,7 +185,7 @@ object StateHub {
                 .put("writePermission", JSONObject.NULL)
                 .put("roots", JSONArray()),
         )
-        root.put("install", JSONObject().put("state", "idle"))
+        root.put("install", installProvider?.invoke() ?: JSONObject().put("state", "idle"))
         root.put("viewer", JSONObject.NULL)
         root.put("player", JSONObject.NULL)
         val folders = JSONArray()
@@ -215,7 +229,7 @@ object StateHub {
         )
         root.put(
             "update",
-            JSONObject()
+            updateProvider?.invoke() ?: JSONObject()
                 .put("state", "idle")
                 .put("available", JSONObject.NULL)
                 .put("lastError", JSONObject.NULL),
@@ -235,7 +249,7 @@ object StateHub {
                         .put("invalid", counters.invalid),
                 )
                 .put("weatherRequests", 0)
-                .put("updateChecks", 0),
+                .put("updateChecks", counters.updateChecks),
         )
         return root
     }

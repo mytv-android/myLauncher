@@ -504,16 +504,27 @@ fun LauncherRoot(model: LauncherModel) {
                 enabled = overlay == null,
                 onToggle = model::toggleChannel,
             )
-            "settings" -> SettingsPage(
-                hiddenApps = model.hiddenAppEntries(),
-                expanded = model.settingsHiddenExpanded,
-                highContrast = model.highContrastFocus,
-                enabled = overlay == null,
-                onToggleHidden = model::toggleHiddenList,
-                onToggleHighContrast = { model.setHighContrast(!model.highContrastFocus) },
-                onRestore = model::restoreHidden,
-                onOrganizer = model::openOrganizer,
-            )
+            "settings" -> if (model.settingsUpdateOpen) {
+                UpdatePage(
+                    state = model.updateState,
+                    onInstall = model::installUpdate,
+                    onSettings = model::openUpdateSettings,
+                    onBack = model::closeUpdate,
+                )
+            } else {
+                SettingsPage(
+                    hiddenApps = model.hiddenAppEntries(),
+                    expanded = model.settingsHiddenExpanded,
+                    highContrast = model.highContrastFocus,
+                    enabled = overlay == null,
+                    onToggleHidden = model::toggleHiddenList,
+                    onToggleHighContrast = { model.setHighContrast(!model.highContrastFocus) },
+                    onRestore = model::restoreHidden,
+                    onOrganizer = model::openOrganizer,
+                    onUpdate = model::openUpdate,
+                    updateValue = model.updateSummary(),
+                )
+            }
         }
 
         TopBar(

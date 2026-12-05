@@ -10,6 +10,7 @@ import android.graphics.Bitmap
 import android.os.Build
 import android.provider.Settings
 import android.text.format.DateFormat
+import android.widget.Toast
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -40,6 +41,8 @@ import com.github.mytv.core.glass.blurRegionCount
 import com.github.mytv.core.glass.resolveGlassTier
 import com.github.mytv.core.tvfocus.FocusEntry
 import com.github.mytv.core.tvfocus.TvFocusState
+import com.github.mytv.core.update.UpdateManager
+import com.github.mytv.core.update.UpdateState
 import com.github.mytv.data.apps.AppEntry
 import com.github.mytv.data.apps.AppPrefsRepository
 import com.github.mytv.data.apps.AppsRepository
@@ -67,9 +70,11 @@ import com.github.mytv.data.weather.WeatherRepository
 import com.github.mytv.data.weather.WeatherState
 import com.github.mytv.data.weather.is24h
 import com.github.mytv.feature.apps.AppsGridItem
+import com.github.mytv.feature.organizer.InstallCardState
 import com.github.mytv.feature.organizer.OrganizerState
 import com.github.mytv.feature.organizer.PhoneOrganizerServer
 import com.github.mytv.feature.widgets.WidgetsUiState
+import com.github.mytv.launcher.update.InstallStatusReceiver
 import com.github.mytv.feature.home.HeroItem
 import com.github.mytv.feature.home.HomeItem
 import com.github.mytv.feature.home.HomeRowData
@@ -202,6 +207,11 @@ class LauncherModel(context: Context) {
     private val weatherRepo = WeatherRepository(appContext)
     private val restrictedRepo = RestrictedRepository(appContext)
     private val organizerServer = PhoneOrganizerServer(appContext)
+    private val updateManager = UpdateManager(
+        appContext,
+        Intent(appContext, InstallStatusReceiver::class.java)
+            .setAction(InstallStatusReceiver.ACTION_INSTALL_STATUS),
+    )
     val widgetsRepository: WidgetsRepository = WidgetsHolder.get(appContext)
     private val ambientResume = AmbientResume(SharedPreferencesAmbientResumeStore(appContext))
     private val ambientController = AmbientPlaybackController(
@@ -280,6 +290,10 @@ class LauncherModel(context: Context) {
     var folderOpenId by mutableStateOf<String?>(null)
         private set
     var settingsHiddenExpanded by mutableStateOf(false)
+        private set
+    var settingsUpdateOpen by mutableStateOf(false)
+        private set
+    var updateState by mutableStateOf(UpdateState())
         private set
     var clockText by mutableStateOf("")
         private set
@@ -477,6 +491,7 @@ class LauncherModel(context: Context) {
         hostResumed = true
         // 用户可能刚在「安装未知应用」页面里打开了开关，回来无条件重试一次
         organizerServer.installManager.retryAfterSettings()
+        updateManager.retryAfterSettings()
     }
 
     fun onHostPaused() {
@@ -550,6 +565,7 @@ class LauncherModel(context: Context) {
                 val previousRestrictedAllowed = settingsValues["restricted_allowed"]
                 val previousQuota = settingsValues["kids_quota_s"]
                 val previousPin = settingsValues["pin"]
+                val previousUpdateUrl = settingsValues["update_url"]
                 settingsValues = values
                 highContrastFocus = values["high_contrast_focus"] == "true"
                 deviceTier = when (values["device_tier"]) {
@@ -575,6 +591,9 @@ class LauncherModel(context: Context) {
                     (previousCity != values["weather_city"] || previousWeatherBase != values["weather_base_url"])
                 ) {
                     scope.launch { weatherRepo.refresh() }
+                }
+                if (settingsReady && previousUpdateUrl != values["update_url"]) {
+                    updateManager.onUrlChanged(values["update_url"] ?: UpdateManager.DEFAULT_UPDATE_URL)
                 }
                 if (settingsReady) {
                     refreshRestricted(
@@ -650,6 +669,23 @@ class LauncherModel(context: Context) {
                 .put("positionMs", ambient.positionMs)
                 .put("player", ambient.player.wireName)
         }
+        scope.launch {
+            updateManager.state.collect { state ->
+                updateState = state
+                if (page == "settings" && settingsUpdateOpen) {
+                    when {
+                        state.permissionRequired && focus.current?.tag != "update:settings" ->
+                            focusLater("update:settings")
+                        state.busy && focus.current?.tag == "update:install" ->
+                            focusLater("update:back")
+                    }
+                }
+            }
+        }
+        updateManager.onCheckStarted = { StateHub.incrementUpdateCheck() }
+        StateHub.updateProvider = { updateJson(updateState) }
+        StateHub.installProvider = { installJson(installCard) }
+        updateManager.start()
     }
 
     private fun refreshRestricted(resetQuota: Boolean) {
@@ -1170,6 +1206,69 @@ class LauncherModel(context: Context) {
     fun openInstallSettings(): Boolean =
         organizerServer.installManager.openUnknownSourcesSettings()
 
+    fun openUpdate() {
+        settingsUpdateOpen = true
+        overlay = null
+        focusLater(
+            when {
+                updateState.permissionRequired -> "update:settings"
+                updateState.available != null -> "update:install"
+                else -> "update:back"
+            },
+        )
+    }
+
+    fun closeUpdate() {
+        settingsUpdateOpen = false
+        focusLater("settings:update")
+    }
+
+    fun installUpdate() {
+        updateManager.downloadAndInstall()
+    }
+
+    fun openUpdateSettings() {
+        if (!updateManager.openUnknownSourcesSettings()) {
+            Toast.makeText(appContext, R.string.update_cannot_install, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    fun updateSummary(): String {
+        val available = updateState.available
+        return when {
+            updateState.state == "downloading" -> appContext.getString(
+                R.string.update_downloading,
+                updateState.progressPercent ?: 0,
+            )
+            available != null -> appContext.getString(
+                R.string.update_new_version,
+                available.versionName,
+            )
+            updateState.upToDate -> appContext.getString(R.string.update_latest)
+            updateState.state == "error" -> appContext.getString(R.string.update_cannot_install)
+            else -> ""
+        }
+    }
+
+    private fun updateJson(state: UpdateState): org.json.JSONObject {
+        val available = state.available?.let {
+            org.json.JSONObject()
+                .put("versionCode", it.versionCode)
+                .put("versionName", it.versionName)
+        } ?: org.json.JSONObject.NULL
+        return org.json.JSONObject()
+            .put("state", state.state)
+            .put("available", available)
+            .put("lastError", state.lastError?.wireName ?: org.json.JSONObject.NULL)
+    }
+
+    private fun installJson(state: InstallCardState): org.json.JSONObject =
+        org.json.JSONObject()
+            .put("state", state.state)
+            .put("pkg", state.packageName ?: org.json.JSONObject.NULL)
+            .put("versionCode", state.versionCode)
+            .put("error", state.error ?: org.json.JSONObject.NULL)
+
     private fun closeOrganizer() {
         if (page == "organizer") {
             organizerServer.onPageClosed()
@@ -1577,6 +1676,7 @@ class LauncherModel(context: Context) {
         folderOpenId = null
         menuRequest = null
         settingsHiddenExpanded = false
+        settingsUpdateOpen = false
         persistSoon()
         val tag = lastStableTag
         scope.launch { prefsRepo.savePageFocus(newPage, tag) }
@@ -1598,6 +1698,7 @@ class LauncherModel(context: Context) {
         menuRequest = null
         folderPickStage = "folders"
         settingsHiddenExpanded = false
+        settingsUpdateOpen = false
         page = "home"
         heroIndex = 0
         homeRequestVersion++
@@ -1629,6 +1730,10 @@ class LauncherModel(context: Context) {
             page = organizerOrigin
             focus.request("nav:home")
             persistSoon()
+            return
+        }
+        if (page == "settings" && settingsUpdateOpen) {
+            closeUpdate()
             return
         }
         if (page == "settings" || page == "apps" || page == "widgets" || page == "channels") {
@@ -1664,6 +1769,7 @@ class LauncherModel(context: Context) {
         folderOpenId = null
         menuRequest = null
         settingsHiddenExpanded = false
+        settingsUpdateOpen = false
         page = "settings"
         focus.request("settings:hidden_apps")
         persistSoon()
@@ -2158,7 +2264,13 @@ class LauncherModel(context: Context) {
         "apps" -> appsGridItems().firstOrNull()?.tag ?: "nav:apps"
         "widgets" -> "widget:builtin:clock"
         "kids_lock" -> "kids_lock:extend15"
-        "settings" -> if (settingsHiddenExpanded) {
+        "settings" -> if (settingsUpdateOpen) {
+            when {
+                updateState.permissionRequired -> "update:settings"
+                updateState.available != null -> "update:install"
+                else -> "update:back"
+            }
+        } else if (settingsHiddenExpanded) {
             hiddenAppEntries().firstOrNull()?.let { "hidden:${it.tag}" } ?: "settings:hidden_apps"
         } else {
             "settings:hidden_apps"
@@ -2188,7 +2300,8 @@ class LauncherModel(context: Context) {
             "widgets" -> tag == "widget:builtin:clock" || tag == "widget:add"
             "kids_lock" -> tag == "kids_lock:extend15"
             "settings" -> when {
-                tag == "settings" || tag == "settings:hidden_apps" -> true
+                settingsUpdateOpen && tag in setOf("update:install", "update:settings", "update:back") -> true
+                tag == "settings" || tag == "settings:hidden_apps" || tag == "settings:update" -> true
                 tag.startsWith("hidden:") -> settingsHiddenExpanded &&
                     hiddenAppEntries().any { "hidden:${it.tag}" == tag }
                 else -> false
