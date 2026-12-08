@@ -44,6 +44,18 @@ class ThemeController(private val scope: CoroutineScope) {
 
     var onTransitionStart: (() -> Unit)? = null
 
+    /** 启动时同步设置首帧配色；此时 progress 恒为 1，不需要动画。 */
+    fun initialize(seedArgb: Int, key: String, style: SchemeStyle, contrastValue: Double) {
+        val next = SchemeFactory.dark(seedArgb, style, contrastValue)
+        from = next
+        target = next
+        seed = seedArgb
+        sourceKey = key
+        styleName = style.key
+        contrast = contrastValue
+        transitioning = false
+    }
+
     fun apply(
         seedArgb: Int,
         key: String,

@@ -114,7 +114,7 @@
             android:resumeWhilePausing="true"
             android:screenOrientation="landscape"
             android:stateNotNeeded="true"
-            android:theme="@style/Theme.MyLauncher">
+            android:theme="@style/Theme.MyLauncher.Starting">
 
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

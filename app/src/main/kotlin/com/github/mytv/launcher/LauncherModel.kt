@@ -30,6 +30,7 @@ import com.github.mytv.core.designsystem.FrozenBackdrop
 import com.github.mytv.core.designsystem.LauncherColors
 import com.github.mytv.core.dynamiccolor.FIXED_SEED
 import com.github.mytv.core.dynamiccolor.RoomSeedCache
+import com.github.mytv.core.dynamiccolor.SchemeFactory
 import com.github.mytv.core.dynamiccolor.SchemeStyle
 import com.github.mytv.core.dynamiccolor.SeedExtractor
 import com.github.mytv.core.dynamiccolor.SeedResult
@@ -96,6 +97,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.withTimeoutOrNull
@@ -284,7 +287,9 @@ class LauncherModel(context: Context) {
     private var themeFocusJob: Job? = null
     private var backdropJob: Job? = null
     private var frozenJob: Job? = null
-    private var settingsReady = false
+    private val _settingsReady = MutableStateFlow(false)
+    val settingsReady = _settingsReady.asStateFlow()
+    private var settingsLoaded = false
     private var wallpaperSeed: Int? = null
     private var runtimeGlassCap: GlassTier? = null
 
@@ -723,25 +728,25 @@ class LauncherModel(context: Context) {
                 val tierChanged = nextTier != glassTier
                 glassTier = nextTier
                 if (tierChanged) refreshFrozen()
-                if (settingsReady &&
+                if (settingsLoaded &&
                     (previousSource != values["color_source"] ||
                         previousStyle != values["scheme_style"] ||
                         previousContrast != values["contrast"])
                 ) {
                     applyCurrentTheme(animate = false)
                 }
-                if (settingsReady &&
+                if (settingsLoaded &&
                     (previousCity != values["weather_city"] || previousWeatherBase != values["weather_base_url"])
                 ) {
                     scope.launch { weatherRepo.refresh() }
                 }
-                if (settingsReady && previousUpdateUrl != values["update_url"]) {
+                if (settingsLoaded && previousUpdateUrl != values["update_url"]) {
                     updateManager.onUrlChanged(values["update_url"] ?: UpdateManager.DEFAULT_UPDATE_URL)
                 }
-                if (settingsReady && previousUpdateMirror != values["update_mirror"]) {
+                if (settingsLoaded && previousUpdateMirror != values["update_mirror"]) {
                     updateManager.onMirrorChanged(values["update_mirror"] ?: UpdateManager.DEFAULT_MIRROR)
                 }
-                if (settingsReady) {
+                if (settingsLoaded) {
                     refreshRestricted(
                         resetQuota = previousRestrictedMode != values["restricted_mode"] ||
                             previousQuota != values["kids_quota_s"],
@@ -749,7 +754,13 @@ class LauncherModel(context: Context) {
                 } else {
                     refreshRestricted(resetQuota = true)
                 }
-                settingsReady = true
+                if (!settingsLoaded) {
+                    val style = SchemeStyle.fromKey(values["scheme_style"] ?: "tonal")
+                    val contrast = (values["contrast"] ?: "0").toDoubleOrNull() ?: 0.0
+                    runCatching { theme.initialize(FIXED_SEED, "fixed", style, contrast) }
+                    settingsLoaded = true
+                    _settingsReady.value = true
+                }
             }
         }
         scope.launch {
@@ -1588,6 +1599,12 @@ class LauncherModel(context: Context) {
         val index = values.indexOf(current).takeIf { it >= 0 } ?: 0
         return values[(index + delta).mod(values.size)]
     }
+
+    fun startupSurfaceArgb(): Int = SchemeFactory.colorScheme(
+        FIXED_SEED,
+        SchemeStyle.fromKey(settingsValues["scheme_style"] ?: "tonal"),
+        (settingsValues["contrast"] ?: "0").toDoubleOrNull() ?: 0.0,
+    ).surface.toArgb()
 
     private fun applyCurrentTheme(animate: Boolean) {
         val tag = focus.current?.tag ?: return

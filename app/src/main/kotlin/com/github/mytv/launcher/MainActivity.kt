@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -20,8 +21,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.lifecycleScope
 import com.github.mytv.core.designsystem.MyLauncherTheme
 import com.github.mytv.feature.organizer.LocalNetworkAccess
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 class MainActivity : ComponentActivity() {
     private lateinit var model: LauncherModel
@@ -95,11 +101,27 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val splashScreen = installSplashScreen()
+        var settingsReady = false
+        splashScreen.setKeepOnScreenCondition { !settingsReady }
         super.onCreate(savedInstanceState)
         createdAt = SystemClock.elapsedRealtime()
         model = LauncherModel(this)
         model.localNetworkRequester = { requestLocalNetworkAccess() }
         model.tvListingsRequester = { requestTvListings() }
+        lifecycleScope.launch {
+            val ready = runCatching {
+                withTimeoutOrNull(2_000L) { model.settingsReady.first { it } } != null
+            }.getOrDefault(false)
+            val surface = if (ready) {
+                runCatching { model.startupSurfaceArgb() }.getOrNull()
+            } else {
+                null
+            }
+            val background = surface ?: resources.getColor(R.color.splash_surface, theme)
+            runCatching { window.setBackgroundDrawable(ColorDrawable(background)) }
+            settingsReady = true
+        }
         val homeFilter = IntentFilter(Intent.ACTION_CLOSE_SYSTEM_DIALOGS)
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(homeReceiver, homeFilter, Context.RECEIVER_NOT_EXPORTED)

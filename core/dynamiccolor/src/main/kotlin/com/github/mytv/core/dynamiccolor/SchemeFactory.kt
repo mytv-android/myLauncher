@@ -1,7 +1,9 @@
 package com.github.mytv.core.dynamiccolor
 
+import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
 import com.github.mytv.core.designsystem.LauncherColors
+import com.github.mytv.core.designsystem.launcherColorScheme
 import com.materialkolor.dynamiccolor.DynamicScheme
 import com.materialkolor.hct.Hct
 import com.materialkolor.scheme.SchemeContent
@@ -22,6 +24,9 @@ enum class SchemeStyle(val key: String) {
 }
 
 object SchemeFactory {
+    fun colorScheme(seedArgb: Int, style: SchemeStyle, contrast: Double): ColorScheme =
+        launcherColorScheme(dark(seedArgb, style, contrast))
+
     fun dark(seedArgb: Int, style: SchemeStyle, contrast: Double): LauncherColors {
         val hct = Hct.fromInt(seedArgb)
         val scheme = schemeFor(hct, style, contrast)

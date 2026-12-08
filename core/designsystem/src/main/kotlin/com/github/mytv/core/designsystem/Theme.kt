@@ -1,5 +1,6 @@
 package com.github.mytv.core.designsystem
 
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
@@ -40,6 +41,22 @@ val ContinueCardHeight = 86.dp
 /** 应用行圆形直径，步长 96。 */
 val AppIconSize = 76.dp
 
+fun launcherColorScheme(colors: LauncherColors): ColorScheme = darkColorScheme(
+    primary = colors.primary,
+    onPrimary = colors.onPrimary,
+    primaryContainer = colors.primaryContainer,
+    onPrimaryContainer = colors.onPrimaryContainer,
+    secondaryContainer = colors.secondaryContainer,
+    onSecondaryContainer = colors.onSecondaryContainer,
+    surface = colors.surface,
+    onSurface = colors.onSurface,
+    surfaceContainer = colors.surfaceContainer,
+    surfaceContainerHigh = colors.surfaceContainerHigh,
+    outline = colors.outline,
+)
+
+private val DefaultLauncherColorScheme by lazy { launcherColorScheme(LauncherColors.Default) }
+
 @Composable
 fun MyLauncherTheme(
     colors: State<LauncherColors> = defaultLauncherColorsState(),
@@ -49,19 +66,7 @@ fun MyLauncherTheme(
     content: @Composable () -> Unit,
 ) {
     MaterialExpressiveTheme(
-        colorScheme = darkColorScheme(
-            primary = LauncherPrimary,
-            onPrimary = LauncherOnPrimary,
-            primaryContainer = LauncherPrimaryContainer,
-            onPrimaryContainer = LauncherOnPrimaryContainer,
-            secondaryContainer = LauncherSecondaryContainer,
-            onSecondaryContainer = LauncherOnSecondaryContainer,
-            surface = LauncherSurface,
-            onSurface = LauncherOnSurface,
-            surfaceContainer = LauncherSurfaceContainer,
-            surfaceContainerHigh = LauncherSurfaceContainerHigh,
-            outline = LauncherOutline,
-        ),
+        colorScheme = DefaultLauncherColorScheme,
     ) {
         CompositionLocalProvider(
             LocalLauncherColors provides colors,

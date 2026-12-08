@@ -20,6 +20,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.graphics.Color
@@ -34,6 +35,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import com.github.mytv.core.ambient.AmbientBackdrop
+import com.github.mytv.core.designsystem.LocalLauncherColors
 import com.github.mytv.core.designsystem.LocalRowRecompositionObserver
 import com.github.mytv.core.glass.GlassTier
 import com.github.mytv.core.tvfocus.LocalTvFocus
@@ -471,6 +473,14 @@ fun LauncherRoot(model: LauncherModel) {
                     },
                 ),
         )
+        if (!model.uiReady) {
+            val colors = LocalLauncherColors.current
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawBehind { drawRect(colors.value.surface) },
+            )
+        }
         if (model.uiReady) {
         when (page) {
             "home" -> if (model.restrictedMode == "elders") EldersHome(
