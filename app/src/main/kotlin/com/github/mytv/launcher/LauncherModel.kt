@@ -1389,9 +1389,9 @@ class LauncherModel(context: Context) {
     }
 
     fun openUpdateSettings() {
-        if (!updateManager.openUnknownSourcesSettings()) {
-            Toast.makeText(appContext, R.string.update_cannot_install, Toast.LENGTH_LONG).show()
-        }
+        if (updateManager.openUnknownSourcesSettings()) return
+        if (updateManager.openSystemInstaller()) return
+        Toast.makeText(appContext, R.string.update_cannot_install, Toast.LENGTH_LONG).show()
     }
 
     fun updateSummary(): String {

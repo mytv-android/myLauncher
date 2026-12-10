@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.os.Build
+import androidx.core.content.FileProvider
 import com.github.mytv.core.install.SelfUpdateInstaller
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
@@ -202,7 +203,11 @@ class UpdateManager(
     fun retryAfterSettings(): Boolean {
         if (!settingsReturnPending || settingsAttempts <= 0) return false
         settingsReturnPending = false
-        if (!_state.value.permissionRequired || !canInstallPackages()) return false
+        if (!_state.value.permissionRequired) return false
+        if (!canInstallPackages()) {
+            // 设置页回来仍然没有授权，而且已经试满次数：交给 ROM 的安装器
+            return settingsAttempts >= MAX_SETTINGS_ATTEMPTS && openSystemInstaller()
+        }
         val apk = preparedApk ?: return false
         scope.launch {
             operationMutex.withLock {
@@ -247,6 +252,43 @@ class UpdateManager(
 
     fun canInstallPackages(): Boolean = Build.VERSION.SDK_INT < 26 ||
         appContext.packageManager.canRequestPackageInstalls()
+
+    /**
+     * 把已下载并校验过的更新包以 content:// 交给 ROM 自己的安装器。安装以安装器
+     * 自己的身份执行，不受本应用 appop 限制，所以没有「安装未知应用」授权页的固件
+     * 也能装上。拉不起来时返回 false，由调用方保留原来的提示。
+     */
+    fun openSystemInstaller(): Boolean {
+        val apk = preparedApk?.takeIf { it.isFile } ?: return false
+        val uri = runCatching {
+            FileProvider.getUriForFile(
+                appContext,
+                "${appContext.packageName}.update.fileprovider",
+                apk,
+            )
+        }.getOrNull() ?: return false
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK
+        val candidates = listOf(
+            Intent(Intent.ACTION_VIEW),
+            Intent(Intent.ACTION_INSTALL_PACKAGE),
+        )
+        for (intent in candidates) {
+            intent.setDataAndType(uri, APK_MIME_TYPE)
+            val launched = runCatching {
+                appContext.startActivity(intent.addFlags(flags))
+            }.isSuccess
+            if (!launched) continue
+            _state.value = _state.value.copy(
+                state = "ready",
+                lastError = null,
+                permissionRequired = false,
+                installStage = UpdateInstallStage.WAITING_FOR_CONFIRMATION,
+                installFailure = null,
+            )
+            return true
+        }
+        return false
+    }
 
     fun silentInstallExpected(): Boolean {
         if (Build.VERSION.SDK_INT < 31) return false
@@ -445,6 +487,7 @@ class UpdateManager(
 
     companion object {
         private const val MAX_SETTINGS_ATTEMPTS = 2
+        private const val APK_MIME_TYPE = "application/vnd.android.package-archive"
         const val DEFAULT_MIRROR = UpdateMirrors.AUTO
         const val DEFAULT_UPDATE_URL =
             "https://github.com/mytv-android/myLauncher/releases/latest/download/version.json"

@@ -24,6 +24,7 @@ kotlin {
 
 dependencies {
     implementation(project(":core:install"))
+    implementation(libs.androidx.core)
     implementation(libs.kotlinx.coroutines.android)
     testImplementation("junit:junit:4.13.2")
 }
