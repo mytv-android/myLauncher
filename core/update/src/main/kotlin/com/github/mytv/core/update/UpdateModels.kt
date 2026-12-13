@@ -76,6 +76,8 @@ data class UpdateState(
     val permissionRequired: Boolean = false,
     val installStage: UpdateInstallStage = UpdateInstallStage.IDLE,
     val installFailure: UpdateInstallFailure? = null,
+    /** 系统安装器拉不起来时，复制到外部存储的安装包路径。 */
+    val externalApkPath: String? = null,
     val notes: List<ReleaseNote> = emptyList(),
     val mirrorId: String = UpdateMirrors.AUTO,
     val mirrors: List<UpdateMirrorOption> = emptyList(),

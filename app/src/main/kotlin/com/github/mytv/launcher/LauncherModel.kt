@@ -42,6 +42,7 @@ import com.github.mytv.core.glass.blurRegionCount
 import com.github.mytv.core.glass.resolveGlassTier
 import com.github.mytv.core.tvfocus.FocusEntry
 import com.github.mytv.core.tvfocus.TvFocusState
+import com.github.mytv.core.update.UpdateInstallStage
 import com.github.mytv.core.update.UpdateManager
 import com.github.mytv.core.update.UpdateState
 import com.github.mytv.data.apps.AppEntry
@@ -629,10 +630,12 @@ class LauncherModel(context: Context) {
         // 用户可能刚在「安装未知应用」页面里打开了开关，回来无条件重试一次
         organizerServer.installManager.retryAfterSettings()
         updateManager.retryAfterSettings()
+        updateManager.onAppForeground()
     }
 
     fun onHostPaused() {
         hostResumed = false
+        updateManager.onAppPaused()
     }
 
     init {
@@ -1381,6 +1384,13 @@ class LauncherModel(context: Context) {
     }
 
     fun installUpdate() {
+        // 兜底已把安装器拉起过（或停在等待确认）时，按同一个包重新打开系统安装器，
+        // 不再重复下载与提交会话
+        if (updateState.installStage == UpdateInstallStage.WAITING_FOR_CONFIRMATION &&
+            updateManager.openSystemInstaller()
+        ) {
+            return
+        }
         updateManager.downloadAndInstall()
     }
 

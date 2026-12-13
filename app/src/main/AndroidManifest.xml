@@ -208,6 +208,17 @@
                 <action android:name="android.service.dreams.DreamService" />
             </intent-filter>
         </service>
+
+        <!-- 应用内更新：把已校验的包以 content:// 交给 ROM 安装器 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.update.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_file_paths" />
+        </provider>
     </application>
 
 </manifest>

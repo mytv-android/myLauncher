@@ -84,11 +84,13 @@ fun UpdatePage(
                         label = stringResource(
                             when {
                                 state.installStage == UpdateInstallStage.INSTALLING -> R.string.update_installing
-                                state.installStage == UpdateInstallStage.WAITING_FOR_CONFIRMATION -> R.string.update_waiting_install
+                                state.installStage == UpdateInstallStage.WAITING_FOR_CONFIRMATION -> R.string.update_install
                                 else -> R.string.update_download_install
                             },
                         ),
-                        enabled = !state.busy,
+                        // 等待系统安装时仍可再次拉起安装器
+                        enabled = !state.busy ||
+                            state.installStage == UpdateInstallStage.WAITING_FOR_CONFIRMATION,
                         onClick = onInstall,
                     )
                 }
@@ -176,11 +178,16 @@ private fun updateStatusText(state: UpdateState): String {
     val failure = state.installFailure
     val error = state.lastError
     val available = state.available
+    val externalPath = state.externalApkPath
     return when {
         state.state == "checking" -> stringResource(R.string.update_title)
         state.state == "downloading" -> stringResource(
             R.string.update_downloading,
             state.progressPercent ?: 0,
+        )
+        externalPath != null -> stringResource(
+            R.string.update_failed_path,
+            externalPath,
         )
         failure != null -> stringResource(installFailureText(failure))
         error != null -> stringResource(updateErrorText(error))

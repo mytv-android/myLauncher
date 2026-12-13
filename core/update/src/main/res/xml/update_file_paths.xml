@@ -2,4 +2,6 @@
 <paths>
     <!-- UpdateDownloader 把安装包写到 filesDir/updates -->
     <files-path name="updates" path="updates/" />
+    <!-- 系统安装器拉不起来时的外部存储副本，供文件管理器安装 -->
+    <external-files-path name="external_updates" path="." />
 </paths>
