@@ -18,7 +18,7 @@
 
 ## 本工程的本地网络面
 
-主工程里唯一的本地网络 socket 是「手机与电脑」的服务：`PhoneOrganizerServer.freePort()` 在选中的局域网地址和 `127.0.0.1`（adb forward）上各监听一个端口，仅页面打开时存在（`LauncherModel.openOrganizerFrom()` → `onPageOpened()`）。
+主工程里唯一的本地网络 socket 是「手机与电脑」的服务：`PhoneOrganizerServer.freePort()` 在选中的局域网地址和 `127.0.0.1`（adb forward）上各监听同一个端口，仅页面打开时存在（`LauncherModel.openOrganizerFrom()` → `onPageOpened()`）。端口默认 9978，被占用时回退到 49152–65535 的随机空闲端口。
 
 - 系列应用直连走 binder（ContentProvider / LauncherApps），不走局域网。
 - 没有 WebView、没有 mDNS / SSDP、没有 UDP；OkHttp 4.12.0 未集成 ECH，Android 17 的 ECH 不会启用。

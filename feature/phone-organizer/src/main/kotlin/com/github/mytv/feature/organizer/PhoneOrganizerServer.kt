@@ -76,6 +76,7 @@ class PhoneOrganizerServer(
         private const val MAX_TRANSFERS = 200
         private const val PAGE_SIZE = 500
         private const val TICKET_TTL_MS = 60L * 1000
+        private const val DEFAULT_PORT = 9978
         private const val MIN_PORT = 49152
         private const val MAX_PORT = 65535
         private const val MAX_WALLPAPER_BYTES = 20L * 1024 * 1024
@@ -1486,30 +1487,37 @@ class PhoneOrganizerServer(
         var resolution: PairingResolution? = null
     }
 
+    /** [DEFAULT_PORT] first; when it is taken, a random port in the ephemeral range. */
     private fun freePort(host: String): Int? {
+        if (portBindable(host, DEFAULT_PORT)) return DEFAULT_PORT
         repeat(24) {
             val candidate = MIN_PORT + secureRandom.nextInt(MAX_PORT - MIN_PORT + 1)
-            var first: ServerSocket? = null
-            var second: ServerSocket? = null
-            try {
-                first = ServerSocket()
-                first.bind(InetSocketAddress(host, candidate))
-                second = ServerSocket()
-                second.bind(InetSocketAddress("127.0.0.1", candidate))
-                return candidate
-            } catch (_: Exception) {
-            } finally {
-                try {
-                    first?.close()
-                } catch (_: Exception) {
-                }
-                try {
-                    second?.close()
-                } catch (_: Exception) {
-                }
-            }
+            if (portBindable(host, candidate)) return candidate
         }
         return null
+    }
+
+    private fun portBindable(host: String, candidate: Int): Boolean {
+        var first: ServerSocket? = null
+        var second: ServerSocket? = null
+        try {
+            first = ServerSocket()
+            first.bind(InetSocketAddress(host, candidate))
+            second = ServerSocket()
+            second.bind(InetSocketAddress("127.0.0.1", candidate))
+            return true
+        } catch (_: Exception) {
+            return false
+        } finally {
+            try {
+                first?.close()
+            } catch (_: Exception) {
+            }
+            try {
+                second?.close()
+            } catch (_: Exception) {
+            }
+        }
     }
 
     private fun registerNetworkCallback() {
