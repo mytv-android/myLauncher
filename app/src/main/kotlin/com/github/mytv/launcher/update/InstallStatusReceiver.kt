@@ -16,6 +16,7 @@ import com.github.mytv.core.update.UpdateInstallEvents
 import com.github.mytv.core.update.UpdateInstallFailure
 import com.github.mytv.core.update.UpdateInstallResult
 import com.github.mytv.core.update.UpdateInstallStore
+import com.github.mytv.core.update.UpdateNotifications
 import com.github.mytv.core.update.updateInstallFailureFor
 import com.github.mytv.launcher.R
 
@@ -119,6 +120,6 @@ class InstallStatusReceiver : BroadcastReceiver() {
     companion object {
         const val ACTION_INSTALL_STATUS = "com.github.mytv.launcher.action.INSTALL_STATUS"
         private const val CHANNEL_ID = "self_update_install"
-        private const val NOTIFICATION_ID = 0x55444154
+        private const val NOTIFICATION_ID = UpdateNotifications.NOTIFICATION_ID
     }
 }

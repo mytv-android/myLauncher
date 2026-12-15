@@ -14,7 +14,6 @@
     <string name="update_waiting_install">等待安装</string>
     <string name="update_installing">正在安装</string>
     <string name="update_install">安装</string>
-    <string name="update_failed_path">失败：%1$s</string>
     <string name="update_go_settings">去设置</string>
     <string name="update_unknown_sources">未允许安装未知应用</string>
     <string name="update_signature_diff">签名与已安装的版本不同</string>

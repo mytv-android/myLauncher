@@ -10,7 +10,6 @@ import android.graphics.Bitmap
 import android.os.Build
 import android.provider.Settings
 import android.text.format.DateFormat
-import android.widget.Toast
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -1386,7 +1385,9 @@ class LauncherModel(context: Context) {
     fun installUpdate() {
         // 兜底已把安装器拉起过（或停在等待确认）时，按同一个包重新打开系统安装器，
         // 不再重复下载与提交会话
-        if (updateState.installStage == UpdateInstallStage.WAITING_FOR_CONFIRMATION &&
+        if (
+            (updateState.installStage == UpdateInstallStage.WAITING_FOR_CONFIRMATION ||
+                updateState.installStage == UpdateInstallStage.WAITING_INSTALLER) &&
             updateManager.openSystemInstaller()
         ) {
             return
@@ -1400,8 +1401,7 @@ class LauncherModel(context: Context) {
 
     fun openUpdateSettings() {
         if (updateManager.openUnknownSourcesSettings()) return
-        if (updateManager.openSystemInstaller()) return
-        Toast.makeText(appContext, R.string.update_cannot_install, Toast.LENGTH_LONG).show()
+        updateManager.openSystemInstaller()
     }
 
     fun updateSummary(): String {

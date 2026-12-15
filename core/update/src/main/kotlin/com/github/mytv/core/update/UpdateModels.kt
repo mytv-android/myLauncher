@@ -60,6 +60,7 @@ enum class UpdateInstallStage {
     DOWNLOADING,
     INSTALLING,
     WAITING_FOR_CONFIRMATION,
+    WAITING_INSTALLER,
 }
 
 data class UpdateMirrorOption(
@@ -76,8 +77,6 @@ data class UpdateState(
     val permissionRequired: Boolean = false,
     val installStage: UpdateInstallStage = UpdateInstallStage.IDLE,
     val installFailure: UpdateInstallFailure? = null,
-    /** 系统安装器拉不起来时，复制到外部存储的安装包路径。 */
-    val externalApkPath: String? = null,
     val notes: List<ReleaseNote> = emptyList(),
     val mirrorId: String = UpdateMirrors.AUTO,
     val mirrors: List<UpdateMirrorOption> = emptyList(),
@@ -85,7 +84,8 @@ data class UpdateState(
     val busy: Boolean
         get() = state == "checking" || state == "downloading" ||
             installStage == UpdateInstallStage.INSTALLING ||
-            installStage == UpdateInstallStage.WAITING_FOR_CONFIRMATION
+            installStage == UpdateInstallStage.WAITING_FOR_CONFIRMATION ||
+            installStage == UpdateInstallStage.WAITING_INSTALLER
 }
 
 fun UpdateManifest.notesAfter(installedVersionCode: Long): List<ReleaseNote> =

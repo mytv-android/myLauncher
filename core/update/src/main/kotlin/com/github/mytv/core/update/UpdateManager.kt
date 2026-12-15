@@ -3,7 +3,9 @@ package com.github.mytv.core.update
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.net.Uri
 import android.os.Build
+import android.os.StrictMode
 import androidx.core.content.FileProvider
 import com.github.mytv.core.install.SelfUpdateInstaller
 import java.io.File
@@ -134,6 +136,7 @@ class UpdateManager(
         scope.launch {
             operationMutex.withLock {
                 if (_state.value.state == "downloading") return@withLock
+                deleteExportedCopy()
                 // 重新下载就是一次新的安装尝试：清掉上一次的自动安装与兜底标记
                 autoInstallStartedFor = null
                 installFallbackTried = false
@@ -145,7 +148,6 @@ class UpdateManager(
                     permissionRequired = false,
                     installStage = UpdateInstallStage.DOWNLOADING,
                     installFailure = null,
-                    externalApkPath = null,
                 )
                 val downloaded = try {
                     downloader.download(
@@ -204,7 +206,6 @@ class UpdateManager(
                     permissionRequired = !canInstallPackages(),
                     installStage = UpdateInstallStage.IDLE,
                     installFailure = null,
-                    externalApkPath = null,
                     notes = manifest.notesAfter(installed.versionCode),
                 )
                 // 同一个文件只自动拉起一次安装会话；用户手动重试走自己的入口
@@ -276,7 +277,7 @@ class UpdateManager(
         installFallbackPending = false
         val apk = preparedApk?.takeIf { it.isFile } ?: return
         if (!canInstallPackages()) return
-        if (!launchSystemInstaller(apk)) fallbackToExternalCopy(apk)
+        fallbackToSystemInstaller(apk)
     }
 
     fun onAppPaused() {
@@ -284,16 +285,39 @@ class UpdateManager(
     }
 
     /**
-     * 把已下载并校验过的更新包以 content:// 交给 ROM 自己的安装器。安装以安装器
-     * 自己的身份执行，不受本应用 appop 限制，所以没有「安装未知应用」授权页的固件
-     * 也能装上。拉不起来时返回 false，由调用方保留原来的提示。
+     * 把已下载并校验过的更新包交给 ROM 自己的安装器。先尝试 content://，再尝试
+     * file://；两者都拉不起来时保留待安装 APK，并提示用户稍后重试。
      */
     fun openSystemInstaller(): Boolean {
-        val apk = preparedApk?.takeIf { it.isFile } ?: return false
-        return launchSystemInstaller(apk)
+        val apk = preparedApk?.takeIf { it.isFile } ?: run {
+            UpdateNotifications.showFailure(appContext)
+            return false
+        }
+        return fallbackToSystemInstaller(apk)
     }
 
-    private fun launchSystemInstaller(apk: File): Boolean {
+    private fun fallbackToSystemInstaller(apk: File): Boolean {
+        _state.value = _state.value.copy(
+            state = "ready",
+            lastError = null,
+            permissionRequired = false,
+            installStage = UpdateInstallStage.WAITING_INSTALLER,
+            installFailure = null,
+        )
+        UpdateNotifications.cancelPermissionNotification(appContext)
+        if (launchContentSystemInstaller(apk)) return true
+        if (launchFileSystemInstaller(apk)) return true
+        _state.value = _state.value.copy(
+            state = "error",
+            permissionRequired = false,
+            installStage = UpdateInstallStage.IDLE,
+            installFailure = UpdateInstallFailure.OTHER,
+        )
+        UpdateNotifications.showFailure(appContext)
+        return false
+    }
+
+    private fun launchContentSystemInstaller(apk: File): Boolean {
         val uri = runCatching {
             FileProvider.getUriForFile(
                 appContext,
@@ -302,6 +326,19 @@ class UpdateManager(
             )
         }.getOrNull() ?: return false
         val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK
+        return launchSystemInstaller(uri, flags)
+    }
+
+    private fun launchFileSystemInstaller(apk: File): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            runCatching {
+                StrictMode.setVmPolicy(StrictMode.VmPolicy.Builder().build())
+            }
+        }
+        return launchSystemInstaller(Uri.fromFile(apk), Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+
+    private fun launchSystemInstaller(uri: Uri, flags: Int): Boolean {
         val candidates = listOf(
             Intent(Intent.ACTION_VIEW),
             Intent(Intent.ACTION_INSTALL_PACKAGE),
@@ -311,36 +348,18 @@ class UpdateManager(
             val launched = runCatching {
                 appContext.startActivity(intent.addFlags(flags))
             }.isSuccess
-            if (!launched) continue
-            _state.value = _state.value.copy(
-                state = "ready",
-                lastError = null,
-                permissionRequired = false,
-                installStage = UpdateInstallStage.WAITING_FOR_CONFIRMATION,
-                installFailure = null,
-                externalApkPath = null,
-            )
-            return true
+            if (launched) return true
         }
         return false
     }
 
-    /** 系统安装器完全拉不起来时，把包放到外部存储，让用户自己用文件管理器装。 */
-    private fun fallbackToExternalCopy(apk: File) {
-        val target = runCatching {
-            val dir = appContext.getExternalFilesDir(null) ?: return@runCatching null
-            val dest = File(dir, apk.name)
-            apk.copyTo(dest, overwrite = true)
-            dest
-        }.getOrNull()
-        _state.value = _state.value.copy(
-            state = "error",
-            lastError = null,
-            permissionRequired = false,
-            installStage = UpdateInstallStage.IDLE,
-            installFailure = UpdateInstallFailure.OTHER,
-            externalApkPath = target?.absolutePath,
-        )
+    private fun deleteExportedCopy() {
+        val dir = appContext.getExternalFilesDir(null) ?: return
+        dir.listFiles()?.forEach { file ->
+            if (file.isFile && file.name.startsWith("myLauncher-") && file.name.endsWith(".apk")) {
+                file.delete()
+            }
+        }
     }
 
     fun silentInstallExpected(): Boolean {
@@ -482,7 +501,6 @@ class UpdateManager(
                 state = "ready",
                 permissionRequired = true,
                 installStage = UpdateInstallStage.IDLE,
-                externalApkPath = null,
             )
             return
         }
@@ -496,7 +514,6 @@ class UpdateManager(
                 UpdateInstallStage.WAITING_FOR_CONFIRMATION
             },
             installFailure = null,
-            externalApkPath = null,
         )
         try {
             installer.install(apk)
@@ -546,7 +563,7 @@ class UpdateManager(
                 ) {
                     installFallbackTried = true
                     if (foreground) {
-                        if (!launchSystemInstaller(apk)) fallbackToExternalCopy(apk)
+                        fallbackToSystemInstaller(apk)
                     } else {
                         // 系统确认界面盖在前面时先记下，回到前台再拉起
                         installFallbackPending = true
@@ -554,9 +571,8 @@ class UpdateManager(
                             state = "ready",
                             lastError = null,
                             permissionRequired = false,
-                            installStage = UpdateInstallStage.WAITING_FOR_CONFIRMATION,
+                            installStage = UpdateInstallStage.WAITING_INSTALLER,
                             installFailure = null,
-                            externalApkPath = null,
                         )
                     }
                     return
@@ -566,7 +582,6 @@ class UpdateManager(
                     permissionRequired = result.failure == UpdateInstallFailure.UNKNOWN_SOURCES,
                     installStage = UpdateInstallStage.IDLE,
                     installFailure = result.failure,
-                    externalApkPath = null,
                 )
             }
         }

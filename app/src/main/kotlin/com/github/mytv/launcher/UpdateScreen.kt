@@ -84,13 +84,15 @@ fun UpdatePage(
                         label = stringResource(
                             when {
                                 state.installStage == UpdateInstallStage.INSTALLING -> R.string.update_installing
-                                state.installStage == UpdateInstallStage.WAITING_FOR_CONFIRMATION -> R.string.update_install
+                                state.installStage == UpdateInstallStage.WAITING_FOR_CONFIRMATION ||
+                                    state.installStage == UpdateInstallStage.WAITING_INSTALLER -> R.string.update_install
                                 else -> R.string.update_download_install
                             },
                         ),
                         // 等待系统安装时仍可再次拉起安装器
                         enabled = !state.busy ||
-                            state.installStage == UpdateInstallStage.WAITING_FOR_CONFIRMATION,
+                            state.installStage == UpdateInstallStage.WAITING_FOR_CONFIRMATION ||
+                            state.installStage == UpdateInstallStage.WAITING_INSTALLER,
                         onClick = onInstall,
                     )
                 }
@@ -178,22 +180,18 @@ private fun updateStatusText(state: UpdateState): String {
     val failure = state.installFailure
     val error = state.lastError
     val available = state.available
-    val externalPath = state.externalApkPath
     return when {
         state.state == "checking" -> stringResource(R.string.update_title)
         state.state == "downloading" -> stringResource(
             R.string.update_downloading,
             state.progressPercent ?: 0,
         )
-        externalPath != null -> stringResource(
-            R.string.update_failed_path,
-            externalPath,
-        )
         failure != null -> stringResource(installFailureText(failure))
         error != null -> stringResource(updateErrorText(error))
         state.permissionRequired -> stringResource(R.string.update_unknown_sources)
         state.installStage == UpdateInstallStage.INSTALLING -> stringResource(R.string.update_installing)
-        state.installStage == UpdateInstallStage.WAITING_FOR_CONFIRMATION -> stringResource(R.string.update_waiting_install)
+        state.installStage == UpdateInstallStage.WAITING_FOR_CONFIRMATION ||
+            state.installStage == UpdateInstallStage.WAITING_INSTALLER -> stringResource(R.string.update_waiting_install)
         state.upToDate -> stringResource(R.string.update_latest)
         available != null -> stringResource(
             R.string.update_new_version,
