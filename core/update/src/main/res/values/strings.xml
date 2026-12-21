@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="update_system_installer_unavailable">系统安装器无法启动，请稍后重试更新</string>
+    <string name="update_system_installer_unavailable">安装失败</string>
 </resources>
