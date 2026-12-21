@@ -416,8 +416,10 @@ private fun TransferRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                val speed = rememberTransferSpeed(transfer)
                 Text(
-                    text = transferStatus(transfer),
+                    // 传输中显示速度（原型 trStatus：进度条 + 「x.x MB/s」）；还没有样本时显示状态
+                    text = speed ?: transferStatus(transfer),
                     color = if (transfer.state == TransferState.FAILED) {
                         colors.onSurface.copy(alpha = 0.6f)
                     } else {
@@ -440,6 +442,37 @@ private fun TransferRow(
                 )
             }
         }
+    }
+}
+
+/** 传输速度：相邻两次进度之间的字节差 / 时间差，指数平滑；不在传输中或还没有样本时为 null。 */
+@Composable
+private fun rememberTransferSpeed(transfer: OrganizerTransfer): String? {
+    val meter = remember(transfer.id) { SpeedMeter() }
+    if (transfer.state != TransferState.ACTIVE) return null
+    meter.sample(transfer.bytes, android.os.SystemClock.elapsedRealtime())
+    val bytesPerSecond = meter.bytesPerSecond ?: return null
+    return String.format(Locale.ROOT, "%.1f MB/s", bytesPerSecond / (1024.0 * 1024.0))
+}
+
+private class SpeedMeter {
+    private var lastBytes = -1L
+    private var lastAt = 0L
+    var bytesPerSecond: Double? = null
+        private set
+
+    fun sample(bytes: Long, now: Long) {
+        if (lastBytes < 0 || bytes < lastBytes) {
+            lastBytes = bytes
+            lastAt = now
+            return
+        }
+        val elapsed = now - lastAt
+        if (elapsed < 250L) return
+        val current = (bytes - lastBytes) * 1000.0 / elapsed
+        bytesPerSecond = bytesPerSecond?.let { it * 0.6 + current * 0.4 } ?: current
+        lastBytes = bytes
+        lastAt = now
     }
 }
 
