@@ -28,4 +28,8 @@
     <string name="install_notification_title">安装</string>
     <string name="install_notification_text">等待安装</string>
     <string name="install_notification_channel">安装</string>
+    <string name="toast_wallpaper_set">已设为壁纸</string>
+    <string name="toast_saved_pictures">已保存到「图片」</string>
+    <string name="toast_deleted">已删除</string>
+    <string name="toast_failed">失败</string>
 </resources>

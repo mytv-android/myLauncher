@@ -7,6 +7,9 @@ import android.view.SoundEffectConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -15,11 +18,14 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusManager
@@ -31,6 +37,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
@@ -44,7 +51,9 @@ import com.github.mytv.feature.home.FolderOpenOverlay
 import com.github.mytv.feature.home.FolderPickOverlay
 import com.github.mytv.feature.home.HomeScreen
 import com.github.mytv.feature.home.homeLayout
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.github.mytv.feature.home.MenuAction
 import com.github.mytv.feature.home.MenuOverlay
 import com.github.mytv.feature.home.PickerOverlay
@@ -433,6 +442,42 @@ fun LauncherRoot(model: LauncherModel) {
                     if (restore != null) focus.request(restore)
                     return@onPreviewKeyEvent true
                 }
+                if (model.page == "viewer" && model.overlay == null) {
+                    // 查看页：左右键换图（两端不循环），上下键显示信息条，菜单键打开菜单（§14）
+                    model.userInteracted()
+                    when (event.key) {
+                        Key.DirectionLeft, Key.DirectionRight -> {
+                            val direction = if (event.key == Key.DirectionRight) FocusDirection.Right else FocusDirection.Left
+                            if (model.stepViewer(if (event.key == Key.DirectionRight) 1 else -1)) playNav(direction) else playInvalid()
+                            return@onPreviewKeyEvent true
+                        }
+                        Key.DirectionUp, Key.DirectionDown -> {
+                            model.showViewerInfo()
+                            return@onPreviewKeyEvent true
+                        }
+                        Key.Menu -> {
+                            model.openViewerMenu()
+                            return@onPreviewKeyEvent true
+                        }
+                        else -> Unit
+                    }
+                }
+                if (model.page == "player" && model.overlay == null) {
+                    // 播放页：控制层收起时左右键 ±10 秒、上下键唤出控制层；显示时左右键在按钮间移动（§14）
+                    model.userInteracted()
+                    val horizontal = event.key == Key.DirectionLeft || event.key == Key.DirectionRight
+                    val vertical = event.key == Key.DirectionUp || event.key == Key.DirectionDown
+                    val audio = model.playerEntry?.mime?.startsWith("audio/") == true
+                    if (horizontal && !model.playerControlsVisible && !audio) {
+                        model.seekPlayer(if (event.key == Key.DirectionRight) 1 else -1, event.nativeKeyEvent.repeatCount)
+                        return@onPreviewKeyEvent true
+                    }
+                    if (vertical) {
+                        model.showPlayerControls()
+                        return@onPreviewKeyEvent true
+                    }
+                    if (horizontal) model.showPlayerControls()
+                }
                 when (event.key) {
                     Key.DirectionUp -> {
                         move(FocusDirection.Up)
@@ -634,9 +679,49 @@ fun LauncherRoot(model: LauncherModel) {
             weatherIsDay = model.weatherIsDay,
             backdrop = model.backdropSource,
             highContrast = model.highContrastFocus,
-            hidden = (page == "home" && homeLayoutNow?.browse == true) || page == "local_auth",
+            hidden = (page == "home" && homeLayoutNow?.browse == true) || page == "local_auth" ||
+                page == "viewer" || page == "player",
             lift = (homeLayoutNow?.lift ?: 0f).dp,
         )
+
+        // 查看页与播放页（§14）盖住整个界面，画在顶栏之上
+        if (page == "viewer") {
+            val entry = model.viewerItems.getOrNull(model.viewerIndex)
+            if (entry != null) {
+                com.github.mytv.feature.viewer.ImageViewerPage(
+                    file = entry.file,
+                    name = entry.file.name,
+                    index = model.viewerIndex,
+                    count = model.viewerItems.size,
+                    infoVisible = model.viewerInfoVisible,
+                    enabled = overlay == null,
+                    onToggleInfo = model::toggleViewerInfo,
+                    onMenu = model::openViewerMenu,
+                )
+            }
+        }
+        if (page == "player") {
+            val entry = model.playerEntry
+            if (entry != null) {
+                key(entry.file.path, entry.transferId) {
+                    val external = remember { model.hasExternalPlayer() }
+                    com.github.mytv.feature.viewer.PlayerPage(
+                        file = entry.file,
+                        name = entry.file.name,
+                        mime = entry.mime,
+                        handle = model.playerHandle,
+                        controlsVisible = model.playerControlsVisible,
+                        enabled = overlay == null,
+                        onControl = model::showPlayerControls,
+                        onOpenOther = if (external) {
+                            { model.openPlayerExternally() }
+                        } else {
+                            null
+                        },
+                    )
+                }
+            }
+        }
 
         if (page == "widgets") {
             // 小组件选择器等浮层画在顶栏之上（原型 .tv-pk 是 top 14 的右侧面板）
@@ -679,7 +764,17 @@ fun LauncherRoot(model: LauncherModel) {
         if (overlay == "menu") {
             val request = model.menuRequest
             val program = model.programMenu
-            val actions = if (program != null) {
+            val actions = if (model.viewerMenuOpen) {
+                listOfNotNull(
+                    MenuAction("viewer:wallpaper", stringResource(com.github.mytv.feature.viewer.R.string.viewer_wallpaper)),
+                    if (model.viewerCanSave()) {
+                        MenuAction("viewer:save", stringResource(com.github.mytv.feature.viewer.R.string.viewer_save))
+                    } else {
+                        null
+                    },
+                    MenuAction("viewer:delete", stringResource(com.github.mytv.feature.viewer.R.string.viewer_delete)),
+                )
+            } else if (program != null) {
                 listOf(MenuAction("menu:remove", stringResource(DsR.string.menu_remove)))
             } else if (request == null) {
                 emptyList()
@@ -753,6 +848,24 @@ fun LauncherRoot(model: LauncherModel) {
                 onSettings = { model.openInstallSettings() },
                 settingsCommand = model.installSettingsCommand(),
             )
+        }
+
+        val toast = model.toastText
+        if (toast != null) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                Text(
+                    text = toast,
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .padding(bottom = 40.dp)
+                        .testTag("toast")
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(Color(0xE62B2930))
+                        .padding(horizontal = 20.dp, vertical = 11.dp),
+                )
+            }
         }
 
         if (overlay == "inputs") {

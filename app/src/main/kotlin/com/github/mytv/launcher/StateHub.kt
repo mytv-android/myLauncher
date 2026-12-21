@@ -59,6 +59,10 @@ object StateHub {
     /** v4 §05：本机授权的状态，由 feature:widgets 提供。 */
     var localAuthProvider: (() -> JSONObject?)? = null
 
+    /** 查看页、播放页的状态；页面不在前台时返回 null。 */
+    var viewerProvider: (() -> JSONObject?)? = null
+    var playerProvider: (() -> JSONObject?)? = null
+
     private val lock = Any()
     private var snapshot = LauncherSnapshot.EMPTY
     private val counters = Counters()
@@ -206,8 +210,8 @@ object StateHub {
                 .put("roots", JSONArray()),
         )
         root.put("install", installProvider?.invoke() ?: JSONObject().put("state", "idle"))
-        root.put("viewer", JSONObject.NULL)
-        root.put("player", JSONObject.NULL)
+        root.put("viewer", viewerProvider?.invoke() ?: JSONObject.NULL)
+        root.put("player", playerProvider?.invoke() ?: JSONObject.NULL)
         val folders = JSONArray()
         for (folder in state.folders) {
             folders.put(

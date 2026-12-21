@@ -497,7 +497,7 @@
 
   async function uploadOne(file, options) {
     const meta = options.target === 'push'
-      ? { target: 'push', name: file.name, size: file.size, keep: !!options.keep }
+      ? { target: 'push', name: file.name, size: file.size, keep: !!options.keep, batch: options.batch || '' }
       : {
           root: options.root,
           path: options.path || '',
@@ -835,6 +835,7 @@
       await uploadMany(Array.from(ui.pushInput.files), {
         target: 'push',
         keep: $('#keepCopy').checked,
+        batch: Math.random().toString(36).slice(2, 12),
       })
     }
     ui.pushInput.value = ''
@@ -849,6 +850,7 @@
       await uploadMany(Array.from(event.dataTransfer.files), {
         target: 'push',
         keep: $('#keepCopy').checked,
+        batch: Math.random().toString(36).slice(2, 12),
       })
     }
   }

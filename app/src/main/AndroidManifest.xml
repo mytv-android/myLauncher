@@ -219,6 +219,17 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/update_file_paths" />
         </provider>
+
+        <!-- 播放页「用其他应用打开」：只读授权单个文件 -->
+        <provider
+            android:name=".MediaFileProvider"
+            android:authorities="${applicationId}.media.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/media_file_paths" />
+        </provider>
     </application>
 
 </manifest>

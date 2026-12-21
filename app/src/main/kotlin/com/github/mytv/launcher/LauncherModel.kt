@@ -1,7 +1,6 @@
 package com.github.mytv.launcher
 
 import android.app.ActivityManager
-import android.app.WallpaperManager
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
@@ -234,7 +233,10 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
     private val frozenGenerator = FrozenBlurGenerator(appContext)
     private val weatherRepo = WeatherRepository(appContext)
     private val restrictedRepo = RestrictedRepository(appContext)
-    private val organizerServer = PhoneOrganizerServer(appContext)
+    private val organizerServer = PhoneOrganizerServer(
+        appContext,
+        callbacks = LauncherOrganizerCallbacks(appContext, this),
+    )
     private val updateManager = UpdateManager(
         appContext,
         Intent(appContext, InstallStatusReceiver::class.java)
@@ -325,6 +327,10 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
 
     /** 必应每日一图（v3 §13）：「此刻」卡的背景，署名常显；没有时用内置壁纸。 */
     var bingImage by mutableStateOf<Pair<String, String>?>(null)
+        private set
+
+    /** 有壁纸照片（`filesDir/wallpaper`）。壁纸来源设置页还没有，暂时以用户最后设置的照片优先于必应图。 */
+    var wallpaperPhotoSet by mutableStateOf(false)
         private set
 
     /** 最近从桌面打开的应用（「此刻」卡的「打开「X」」）。 */
@@ -528,7 +534,7 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
                 clock = clockText,
                 dateLine = listOfNotNull(dateText, lunarText, weather).filter { it.isNotBlank() }.joinToString(" · "),
                 openLabel = recent?.label,
-                credit = bingImage?.second?.takeIf { it.isNotBlank() },
+                credit = if (wallpaperPhotoSet) null else bingImage?.second?.takeIf { it.isNotBlank() },
             )
         }
 
@@ -680,6 +686,18 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
         }
         scope.launch { bingLoop() }
         scope.launch {
+            // 壁纸照片换了（网页上传、查看页「设为壁纸」）：背景、冻结模糊与「壁纸」取色跟着换
+            com.github.mytv.core.ambient.WallpaperImage.version.collect { version ->
+                wallpaperPhotoSet = withContext(Dispatchers.IO) {
+                    com.github.mytv.core.ambient.WallpaperImage.currentPhoto(appContext) != null
+                }
+                if (version == 0) return@collect
+                wallpaperSeed = null
+                if (backdropSource == BackdropSource.Wallpaper) refreshFrozen()
+                if ((settingsValues["color_source"] ?: "content") == "wallpaper") applyCurrentTheme(animate = true)
+            }
+        }
+        scope.launch {
             // Hero 态的背景是当前精选的海报或壁纸（v4 §3.6）：精选换了、来源刚读到时跟着换
             snapshotFlow { Pair(page, heroBackdrop()) }.collect {
                 updateBackdropForTag(focus.current?.tag ?: "nav:home")
@@ -797,7 +815,10 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
         scope.launch {
             organizerServer.state.collect { state ->
                 organizerState = state
-                if (page == "organizer" && state.pendingConnection != null && overlay != "confirm_phone") {
+                if ((page == "organizer" || page == "viewer" || page == "player") &&
+                    state.pendingConnection != null && overlay != "confirm_phone"
+                ) {
+                    if (overlay == "menu" && viewerMenuOpen) viewerMenuOpen = false
                     overlayReturnTag = focus.current?.tag
                     overlay = "confirm_phone"
                     focusLater("confirm_phone:allow")
@@ -815,6 +836,8 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
             organizerServer.installManager.state.collect { state ->
                 installCard = state
                 val ready = state.state == "ready" || state.state == "blocked"
+                // 查看或播放时推来安装包：新推送直接替换当前内容（§14「新推送到达」）
+                if (ready && !actionable && (page == "viewer" || page == "player")) closeMedia()
                 if (ready && !actionable && page == "organizer") {
                     focusLater(if (state.state == "ready") "install:ok" else "install:cancel")
                 }
@@ -822,6 +845,8 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
             }
         }
         StateHub.organizerProvider = { organizerServer.organizerJson() }
+        StateHub.viewerProvider = { viewerJson() }
+        StateHub.playerProvider = { playerJson() }
         StateHub.storageProvider = { organizerServer.storageJson() }
         StateHub.widgetsProvider = {
             org.json.JSONArray().apply {
@@ -1449,9 +1474,373 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
             .put("error", state.error ?: org.json.JSONObject.NULL)
 
     private fun closeOrganizer() {
-        if (page == "organizer") {
+        if (page == "organizer" || page == "viewer" || page == "player") {
+            clearMedia()
             organizerServer.onPageClosed()
         }
+    }
+
+    // ------------------------------------------------------------------ 查看页与播放页（v3 §14）
+
+    /** 查看页或播放页里的一个文件。[transferId] 是「手机与电脑」传输列表里对应的项。 */
+    data class MediaEntry(val file: java.io.File, val mime: String, val push: Boolean, val transferId: String?)
+
+    var viewerItems by mutableStateOf<List<MediaEntry>>(emptyList())
+        private set
+    var viewerIndex by mutableIntStateOf(0)
+        private set
+    private var viewerBatch: String? = null
+    var viewerInfoVisible by mutableStateOf(false)
+        private set
+    private var viewerInfoJob: Job? = null
+
+    /** 菜单（overlay = menu）是查看页的「设为壁纸 / 保存到「图片」/ 删除」。 */
+    var viewerMenuOpen by mutableStateOf(false)
+        private set
+
+    var playerEntry by mutableStateOf<MediaEntry?>(null)
+        private set
+    var playerControlsVisible by mutableStateOf(true)
+        private set
+    private var playerControlsJob: Job? = null
+    val playerHandle = com.github.mytv.feature.viewer.PlayerHandle()
+
+    /** 查看页、播放页关闭后回到的页面与焦点（原型 closeView → xfRestore）。 */
+    private var mediaOrigin = "organizer"
+    private var mediaReturnTag: String? = null
+
+    var toastText by mutableStateOf<String?>(null)
+        private set
+    private var toastJob: Job? = null
+
+    /** 推送或「在电视上打开」到达（主线程）。只在「手机与电脑」页或查看 / 播放页上显示，与服务的前台判断一致。 */
+    fun openMedia(request: com.github.mytv.feature.organizer.OpenRequest) {
+        if (page != "organizer" && page != "viewer" && page != "player") return
+        if (!request.file.isFile) return
+        val entry = MediaEntry(request.file, request.mime, request.push, request.transferId)
+        when (request.action) {
+            com.github.mytv.feature.organizer.TransferAction.VIEW -> openViewer(entry, request.batch)
+            com.github.mytv.feature.organizer.TransferAction.PLAY -> openPlayer(entry)
+            else -> Unit
+        }
+    }
+
+    private fun enterMedia(entry: MediaEntry) {
+        if (page == "organizer") {
+            mediaOrigin = "organizer"
+            mediaReturnTag = entry.transferId?.let { "transfer:$it" }
+        }
+        if (overlay == "menu") {
+            viewerMenuOpen = false
+            overlay = null
+        }
+        homeReset = false
+        lastInteraction = System.currentTimeMillis()
+    }
+
+    private fun openViewer(entry: MediaEntry, batch: String?) {
+        // 网页一次选了多张图片时，后到的追加到当前查看页，计数随之更新（§14「新推送到达」）
+        if (page == "viewer" && batch != null && batch == viewerBatch) {
+            viewerItems = viewerItems + entry
+            return
+        }
+        enterMedia(entry)
+        stopPlayer()
+        viewerBatch = batch
+        if (entry.push) {
+            viewerItems = listOf(entry)
+            viewerIndex = 0
+        } else {
+            // 从文件打开时，左右键在同目录的图片间切换
+            val siblings = entry.file.parentFile?.listFiles()
+                ?.filter { it.isFile && !it.isHidden && imageMime(it.name) != null }
+                ?.sortedBy { it.name.lowercase() }
+                .orEmpty()
+            val items = siblings.map { file ->
+                if (file == entry.file) entry else MediaEntry(file, imageMime(file.name) ?: entry.mime, false, null)
+            }.ifEmpty { listOf(entry) }
+            viewerItems = items
+            viewerIndex = items.indexOfFirst { it.file == entry.file }.coerceAtLeast(0)
+        }
+        page = "viewer"
+        showViewerInfo()
+        focusLater("viewer")
+    }
+
+    private fun openPlayer(entry: MediaEntry) {
+        enterMedia(entry)
+        viewerItems = emptyList()
+        viewerBatch = null
+        playerEntry = entry
+        page = "player"
+        showPlayerControls()
+        focusLater("player:toggle")
+    }
+
+    private fun stopPlayer() {
+        playerEntry = null
+        playerControlsJob?.cancel()
+        playerControlsVisible = true
+    }
+
+    private fun clearMedia() {
+        viewerItems = emptyList()
+        viewerBatch = null
+        viewerInfoJob?.cancel()
+        viewerInfoVisible = false
+        if (viewerMenuOpen) {
+            viewerMenuOpen = false
+            if (overlay == "menu") overlay = null
+        }
+        stopPlayer()
+    }
+
+    /** BACK、删除最后一张：回到「手机与电脑」页上对应的传输项。 */
+    fun closeMedia() {
+        val origin = mediaOrigin
+        val current = (viewerItems.getOrNull(viewerIndex) ?: playerEntry)?.transferId?.let { "transfer:$it" }
+        clearMedia()
+        page = origin
+        // 回到打开它的传输项；那一项已删除时回到当前显示的项，再不行回到列表第一项（原型 xfRestore / xfDefault）
+        val rows = organizerState.transfers.sortedByDescending { it.createdAt }.map { "transfer:${it.id}" }
+        val target = listOfNotNull(mediaReturnTag, current).firstOrNull { it in rows }
+            ?: rows.firstOrNull()
+            ?: "organizer:target"
+        focusLater(target)
+    }
+
+    fun showViewerInfo() {
+        viewerInfoVisible = true
+        viewerInfoJob?.cancel()
+        viewerInfoJob = scope.launch {
+            delay(3_000)
+            viewerInfoVisible = false
+        }
+    }
+
+    fun toggleViewerInfo() {
+        if (viewerInfoVisible) {
+            viewerInfoJob?.cancel()
+            viewerInfoVisible = false
+        } else {
+            showViewerInfo()
+        }
+    }
+
+    /** 左右键换图；到两端时返回 false（不循环）。 */
+    fun stepViewer(delta: Int): Boolean {
+        val next = viewerIndex + delta
+        if (next !in viewerItems.indices) return false
+        viewerIndex = next
+        showViewerInfo()
+        return true
+    }
+
+    fun openViewerMenu() {
+        if (page != "viewer" || viewerItems.isEmpty()) return
+        viewerMenuOpen = true
+        overlayReturnTag = "viewer"
+        overlay = "menu"
+        focusLater("viewer:wallpaper")
+    }
+
+    /** 「保存到「图片」」只对推送区里的文件（§14）。 */
+    fun viewerCanSave(): Boolean {
+        val entry = viewerItems.getOrNull(viewerIndex) ?: return false
+        if (!entry.push) return false
+        val pushDir = java.io.File(appContext.cacheDir, "push").canonicalPath
+        return runCatching { entry.file.canonicalPath.startsWith(pushDir + java.io.File.separator) }.getOrDefault(false)
+    }
+
+    private fun onViewerMenuAction(tag: String) {
+        val entry = viewerItems.getOrNull(viewerIndex)
+        viewerMenuOpen = false
+        overlay = null
+        focusLater("viewer")
+        if (entry == null) return
+        when (tag) {
+            "viewer:wallpaper" -> scope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    com.github.mytv.core.ambient.WallpaperImage.setPhoto(appContext, entry.file)
+                }
+                showToast(appContext.getString(if (ok) R.string.toast_wallpaper_set else R.string.toast_failed))
+            }
+            "viewer:save" -> scope.launch {
+                val ok = withContext(Dispatchers.IO) { saveToPictures(entry.file) }
+                showToast(appContext.getString(if (ok) R.string.toast_saved_pictures else R.string.toast_failed))
+            }
+            "viewer:delete" -> deleteViewerItem(entry)
+        }
+    }
+
+    private fun deleteViewerItem(entry: MediaEntry) {
+        val transferId = entry.transferId
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                if (transferId != null && organizerState.transfers.any { it.id == transferId }) {
+                    organizerServer.deleteTransfer(transferId)
+                    organizerServer.removeTransfer(transferId)
+                } else {
+                    runCatching { entry.file.delete() }
+                }
+            }
+        }
+        showToast(appContext.getString(R.string.toast_deleted))
+        val remaining = viewerItems.filterIndexed { index, _ -> index != viewerIndex }
+        if (remaining.isEmpty()) {
+            closeMedia()
+            return
+        }
+        viewerItems = remaining
+        viewerIndex = viewerIndex.coerceAtMost(remaining.lastIndex)
+        showViewerInfo()
+    }
+
+    private fun saveToPictures(file: java.io.File): Boolean = try {
+        val mime = imageMime(file.name) ?: "image/jpeg"
+        if (Build.VERSION.SDK_INT >= 29) {
+            val resolver = appContext.contentResolver
+            val values = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, file.name)
+                put(android.provider.MediaStore.Images.Media.MIME_TYPE, mime)
+                put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, android.os.Environment.DIRECTORY_PICTURES)
+                put(android.provider.MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+            if (uri == null) {
+                false
+            } else {
+                val written = resolver.openOutputStream(uri)?.use { out ->
+                    file.inputStream().use { it.copyTo(out) }
+                    true
+                } ?: false
+                if (written) {
+                    values.clear()
+                    values.put(android.provider.MediaStore.Images.Media.IS_PENDING, 0)
+                    resolver.update(uri, values, null, null)
+                } else {
+                    resolver.delete(uri, null, null)
+                }
+                written
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            val dir = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_PICTURES)
+            dir.mkdirs()
+            var target = java.io.File(dir, file.name)
+            var n = 1
+            while (target.exists()) {
+                target = java.io.File(dir, "${file.nameWithoutExtension} ($n).${file.extension}")
+                n++
+            }
+            file.copyTo(target)
+            android.media.MediaScannerConnection.scanFile(appContext, arrayOf(target.path), arrayOf(mime), null)
+            true
+        }
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun imageMime(name: String): String? = when (name.substringAfterLast('.', "").lowercase()) {
+        "jpg", "jpeg" -> "image/jpeg"
+        "png" -> "image/png"
+        "webp" -> "image/webp"
+        "gif" -> "image/gif"
+        "bmp" -> "image/bmp"
+        "heic", "heif" -> if (Build.VERSION.SDK_INT >= 28) "image/heif" else null
+        "avif" -> if (Build.VERSION.SDK_INT >= 31) "image/avif" else null
+        else -> null
+    }
+
+    /** 播放页：控制层显示 4 秒后收起（播放中、视频）；音乐始终显示。 */
+    fun showPlayerControls() {
+        playerControlsVisible = true
+        playerControlsJob?.cancel()
+        val entry = playerEntry ?: return
+        if (entry.mime.startsWith("audio/")) return
+        playerControlsJob = scope.launch {
+            delay(4_000)
+            while (playerHandle.status.state != "playing") delay(500)
+            playerControlsVisible = false
+        }
+    }
+
+    /** 控制层收起时的左右键：±10 秒，按住时加速。 */
+    fun seekPlayer(direction: Int, repeatCount: Int) {
+        val step = 10_000L * (1 + repeatCount / 5).coerceAtMost(6)
+        playerHandle.seekBy(direction * step)
+        showPlayerControls()
+    }
+
+    /** 播放页的 BACK：视频先收起控制层，再退出。 */
+    private fun backFromPlayer() {
+        val entry = playerEntry
+        if (entry != null && !entry.mime.startsWith("audio/") && playerControlsVisible &&
+            playerHandle.status.state != "error"
+        ) {
+            playerControlsJob?.cancel()
+            playerControlsVisible = false
+            return
+        }
+        closeMedia()
+    }
+
+    /** 「用其他应用打开」：有外部处理者时经 FileProvider 授权读取。 */
+    fun openPlayerExternally(): Boolean {
+        val entry = playerEntry ?: return false
+        val intent = mediaViewIntent(entry) ?: return false
+        return try {
+            appContext.startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun hasExternalPlayer(): Boolean {
+        val entry = playerEntry ?: return false
+        val intent = mediaViewIntent(entry) ?: return false
+        return intent.resolveActivity(appContext.packageManager) != null
+    }
+
+    private fun mediaViewIntent(entry: MediaEntry): Intent? {
+        val uri = try {
+            androidx.core.content.FileProvider.getUriForFile(appContext, "${appContext.packageName}.media.fileprovider", entry.file)
+        } catch (_: Exception) {
+            return null
+        }
+        return Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uri, entry.mime)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+
+    private fun showToast(text: String) {
+        toastText = text
+        toastJob?.cancel()
+        toastJob = scope.launch {
+            delay(2_500)
+            toastText = null
+        }
+    }
+
+    private fun viewerJson(): org.json.JSONObject? {
+        if (page != "viewer") return null
+        val entry = viewerItems.getOrNull(viewerIndex) ?: return null
+        return org.json.JSONObject()
+            .put("name", entry.file.name)
+            .put("index", viewerIndex)
+            .put("count", viewerItems.size)
+    }
+
+    private fun playerJson(): org.json.JSONObject? {
+        if (page != "player") return null
+        val entry = playerEntry ?: return null
+        val status = playerHandle.status
+        return org.json.JSONObject()
+            .put("state", status.state)
+            .put("name", entry.file.name)
+            .put("positionMs", status.positionMs)
+            .put("durationMs", status.durationMs)
     }
 
     private fun maybeLaunchBootTarget() {
@@ -1703,30 +2092,31 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
         return pixels
     }
 
+    /**
+     * 「壁纸」取色来源（§07）：桌面自己的壁纸（手机上传或「设为壁纸」的照片，没有时是内置图），整图缩到 48×48 取色。
+     * 不读系统壁纸（电视上通常没有）。键为照片路径加修改时间，换壁纸后重新计算。
+     */
     private suspend fun wallpaperSeed(): Int? {
         wallpaperSeed?.let { return it }
-        val bitmap = try {
-            WallpaperManager.getInstance(appContext).drawable?.let {
-                Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888).also { target ->
-                    val canvas = android.graphics.Canvas(target)
-                    it.setBounds(0, 0, 48, 48)
-                    it.draw(canvas)
-                }
-            }
-        } catch (_: Exception) {
-            null
-        } ?: return null
-        val pixels = IntArray(48 * 48)
-        bitmap.getPixels(pixels, 0, 48, 0, 0, 48, 48)
-        bitmap.recycle()
-        val result = seedExtractor.seedFor(SourceKey("wallpaper")) { pixels }
+        val (key, pixels) = withContext(Dispatchers.IO) {
+            val bitmap = com.github.mytv.core.ambient.WallpaperImage.load(appContext, 48, 48)
+            val pixels = IntArray(48 * 48)
+            bitmap.getPixels(pixels, 0, 48, 0, 0, 48, 48)
+            com.github.mytv.core.ambient.WallpaperImage.sourceKey(appContext) to pixels
+        }
+        val result = seedExtractor.seedFor(SourceKey(key)) { pixels }
         return (result as? SeedResult.Seed)?.argb?.also { wallpaperSeed = it }
     }
 
     /** Hero 态的背景：精选的海报（没有海报时用壁纸），「此刻」卡用壁纸。 */
     private fun heroBackdrop(): BackdropSource? = when {
         hero != null -> hero?.entry?.posterArtUri?.let { BackdropSource.Artwork(it) } ?: BackdropSource.Wallpaper
-        momentHero != null -> bingImage?.let { BackdropSource.Artwork(it.first) } ?: BackdropSource.Wallpaper
+        // 用户设了壁纸照片（网页上传或查看页「设为壁纸」）时用照片，否则必应每日一图，再没有时内置图
+        momentHero != null -> if (wallpaperPhotoSet) {
+            BackdropSource.Wallpaper
+        } else {
+            bingImage?.let { BackdropSource.Artwork(it.first) } ?: BackdropSource.Wallpaper
+        }
         else -> null
     }
 
@@ -1950,6 +2340,14 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
             return
         }
         homeReset = false
+        if (page == "viewer") {
+            closeMedia()
+            return
+        }
+        if (page == "player") {
+            backFromPlayer()
+            return
+        }
         if (page == "organizer") {
             closeOrganizer()
             page = organizerOrigin
@@ -2016,6 +2414,10 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
     }
 
     fun onMenuAction(tag: String) {
+        if (tag.startsWith("viewer:")) {
+            onViewerMenuAction(tag)
+            return
+        }
         if (tag == "menu:remove") {
             programMenu?.let(::removeProgram)
             overlay = null
@@ -2052,6 +2454,12 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
 
     private fun closeMenu() {
         menuRequest = null
+        if (viewerMenuOpen) {
+            viewerMenuOpen = false
+            overlay = null
+            focusLater("viewer")
+            return
+        }
         if (folderOpenId != null) {
             overlay = "folder_open"
             focusLater(firstFolderAppTag())

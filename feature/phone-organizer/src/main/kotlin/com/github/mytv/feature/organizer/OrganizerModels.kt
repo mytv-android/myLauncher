@@ -48,6 +48,8 @@ data class OrganizerTransfer(
     val filePath: String? = null,
     val mime: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
+    /** 网页一次选择的多个推送共用的批次号（查看页把同一批的图片放在一起）。 */
+    val batch: String? = null,
 )
 
 data class OrganizerSessionView(

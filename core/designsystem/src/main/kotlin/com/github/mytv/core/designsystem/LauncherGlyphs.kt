@@ -19,6 +19,9 @@ import androidx.compose.ui.unit.dp
 object Glyphs {
     // 填充
     const val PLAY = "M8 5.5v13l10.5-6.5z"
+    const val PAUSE = "M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"
+    const val BACK_10 = "M12 5V2L7 6l5 4V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z"
+    const val FORWARD_10 = "M12 5V2l5 4-5 4V7a6 6 0 1 0 6 6h2a8 8 0 1 1-8-8z"
     const val PLUS = "M11 5h2v14h-2zM5 11h14v2H5z"
     const val CHECK = "M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"
 

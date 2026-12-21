@@ -29,7 +29,7 @@ interface OrganizerCallbacks {
     fun onClipUploaded(file: File)
 
     /** Ask the launcher to show a pushed/opened file. */
-    fun onOpenFile(file: File, mime: String, action: TransferAction)
+    fun onOpenFile(request: OpenRequest)
 
     /** Plain text diagnostic report (redacted by the caller). */
     fun diagnostics(): String
@@ -45,7 +45,19 @@ interface OrganizerCallbacks {
     }
 }
 
-class DefaultOrganizerCallbacks(private val context: Context) : OrganizerCallbacks {
+/** A file the launcher should show in the viewer or player page. */
+data class OpenRequest(
+    val file: File,
+    val mime: String,
+    val action: TransferAction,
+    /** Pushed from the web page (lives in the push area or the save location), not opened from storage. */
+    val push: Boolean,
+    /** Files picked together on the web page share a batch; null for single opens. */
+    val batch: String?,
+    val transferId: String,
+)
+
+open class DefaultOrganizerCallbacks(private val context: Context) : OrganizerCallbacks {
     override fun onAppLabelChanged(component: String, label: String) {
         OrganizerPrefs.setAppLabel(context, component, label)
     }
@@ -60,7 +72,7 @@ class DefaultOrganizerCallbacks(private val context: Context) : OrganizerCallbac
 
     override fun onClipUploaded(file: File) = Unit
 
-    override fun onOpenFile(file: File, mime: String, action: TransferAction) = Unit
+    override fun onOpenFile(request: OpenRequest) = Unit
 
     override fun diagnostics(): String {
         val version = try {

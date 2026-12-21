@@ -11,6 +11,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -145,7 +146,8 @@ private fun BackdropLayer(source: BackdropSource) {
         BackdropSource.Wallpaper -> {
             val context = androidx.compose.ui.platform.LocalContext.current
             val metrics = context.resources.displayMetrics
-            val image by androidx.compose.runtime.produceState<ImageBitmap?>(null) {
+            val version by WallpaperImage.version.collectAsState()
+            val image by androidx.compose.runtime.produceState<ImageBitmap?>(null, version) {
                 value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     WallpaperImage.load(context, metrics.widthPixels / 2, metrics.heightPixels / 2).asImageBitmap()
                 }

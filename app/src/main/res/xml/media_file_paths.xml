@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- 推送区（PhoneOrganizerServer 的 cacheDir/push） -->
+    <cache-path name="push" path="push/" />
+    <!-- 主存储（「保存位置」与网页文件里打开的文件） -->
+    <external-path name="storage" path="." />
+    <!-- U 盘、SD 卡等其他卷 -->
+    <root-path name="volumes" path="storage/" />
+    <root-path name="media" path="mnt/" />
+</paths>

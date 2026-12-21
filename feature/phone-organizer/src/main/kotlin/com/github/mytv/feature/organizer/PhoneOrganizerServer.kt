@@ -405,7 +405,16 @@ class PhoneOrganizerServer(
             }
             TransferAction.VIEW, TransferAction.PLAY -> {
                 val file = transfer.filePath?.let(::File) ?: return false
-                callbacks.onOpenFile(file, transfer.mime ?: mimeOfName(transfer.name), transfer.action)
+                callbacks.onOpenFile(
+                    OpenRequest(
+                        file = file,
+                        mime = transfer.mime ?: mimeOfName(transfer.name),
+                        action = transfer.action,
+                        push = transfer.kind == TransferKind.PUSH,
+                        batch = transfer.batch,
+                        transferId = transfer.id,
+                    ),
+                )
                 updatesTransfer(id) {
                     it.copy(
                         state = TransferState.DONE,
@@ -426,12 +435,12 @@ class PhoneOrganizerServer(
         val pending = synchronized(transfers) {
             transfers.values.filter { it.state == TransferState.PENDING }.sortedByDescending { it.createdAt }
         }
-        for (transfer in pending) {
-            when (transfer.action) {
-                TransferAction.INSTALL -> openTransfer(transfer.id)
-                TransferAction.VIEW, TransferAction.PLAY -> openTransfer(transfer.id)
-                TransferAction.NONE -> Unit
-            }
+        for (transfer in pending.filter { it.action == TransferAction.INSTALL }) {
+            openTransfer(transfer.id)
+        }
+        // 图片、视频按到达顺序打开：同一批的图片依次追加，最后显示的是最新的推送
+        for (transfer in pending.filter { it.action == TransferAction.VIEW || it.action == TransferAction.PLAY }.reversed()) {
+            openTransfer(transfer.id)
         }
     }
 
@@ -809,6 +818,11 @@ class PhoneOrganizerServer(
         val rawName = body.optString("name")
         val modified = body.optLong("mtime", 0L).takeIf { it > 0 }
         val push = body.optString("target") == "push"
+        val batch = if (push) {
+            body.optString("batch").trim().takeIf { it.isNotEmpty() && it.length <= 64 }
+        } else {
+            null
+        }
         val pushAction = if (push) actionForName(rawName) else TransferAction.NONE
         if (push && pushAction == TransferAction.NONE) {
             return HttpSupport.error(415, context.getString(R.string.organizer_unsupported))
@@ -876,6 +890,7 @@ class PhoneOrganizerServer(
             action = action,
             sessionId = sessionId,
             mime = mime,
+            batch = batch,
         )
         addTransfer(transfer)
         val upload = UploadContext(
@@ -1042,7 +1057,16 @@ class PhoneOrganizerServer(
                 }
             }
             TransferAction.VIEW, TransferAction.PLAY -> {
-                callbacks.onOpenFile(file, upload.mime, action)
+                callbacks.onOpenFile(
+                    OpenRequest(
+                        file = file,
+                        mime = upload.mime,
+                        action = action,
+                        push = true,
+                        batch = getTransfer(upload.transferId)?.batch,
+                        transferId = upload.transferId,
+                    ),
+                )
                 updatesTransfer(upload.transferId) {
                     it.copy(
                         state = TransferState.DONE,
@@ -1366,7 +1390,16 @@ class PhoneOrganizerServer(
             if (action == TransferAction.INSTALL) {
                 installManager.prepare(file)
             } else {
-                callbacks.onOpenFile(file, transfer.mime ?: mimeOfName(file.name), action)
+                callbacks.onOpenFile(
+                    OpenRequest(
+                        file = file,
+                        mime = transfer.mime ?: mimeOfName(file.name),
+                        action = action,
+                        push = false,
+                        batch = null,
+                        transferId = transfer.id,
+                    ),
+                )
                 updatesTransfer(transfer.id) {
                     it.copy(
                         state = TransferState.DONE,
