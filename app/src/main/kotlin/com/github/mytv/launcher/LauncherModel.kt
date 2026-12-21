@@ -2121,7 +2121,7 @@ class LauncherModel(context: Context) {
         overlay = null
         menuRequest = null
         folderPickStage = "folders"
-        focusLater(defaultHomeFocus() ?: "nav:home")
+        focusFolderTile(folder.id)
     }
 
     fun showFolderNames() {
@@ -2139,7 +2139,18 @@ class LauncherModel(context: Context) {
         overlay = null
         menuRequest = null
         folderPickStage = "folders"
-        focusLater(defaultHomeFocus() ?: "nav:home")
+        focusFolderTile(id)
+    }
+
+    /** After an app moves into a folder, keep the user's place on that folder's tile. */
+    private fun focusFolderTile(folderId: String) {
+        val tag = "folder:$folderId"
+        val shown = when (page) {
+            "home" -> appRowItems().any { it.tag == tag }
+            "apps" -> appsGridItems().any { it.tag == tag }
+            else -> false
+        }
+        focusLater(if (shown) tag else defaultFocusForPage() ?: "nav:home")
     }
 
     private fun nextFolderId(): String {
