@@ -38,6 +38,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -314,6 +315,8 @@ private fun WidgetGrid(
                 )
 
                 ui.bindings.filter { it.page == 0 }.forEach { binding ->
+                    // 按小组件 id 区分组合：移除一个后，后面的不能沿用它的 AndroidView（工厂只在首次组合时运行）
+                    key(binding.appWidgetId) {
                     val edit = ui.edit
                     val edited = edit?.takeIf { it.appWidgetId == binding.appWidgetId }
                     val x = edited?.x ?: binding.x
@@ -362,6 +365,7 @@ private fun WidgetGrid(
                             showTestTag = ui.innerFocusId != binding.appWidgetId,
                             modifier = frameModifier,
                         )
+                    }
                     }
                 }
             }
@@ -895,6 +899,7 @@ fun HomeWidgetGlanceRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         items.forEach { binding ->
+            key(binding.appWidgetId) {
             GlanceWidgetFrame(
                 repository = repository,
                 binding = binding,
@@ -905,6 +910,7 @@ fun HomeWidgetGlanceRow(
                     if (innerFocusId == id) innerFocusId = null
                 },
             )
+            }
         }
     }
 }
