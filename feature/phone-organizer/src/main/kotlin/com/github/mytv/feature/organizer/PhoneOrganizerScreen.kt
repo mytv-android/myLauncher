@@ -139,8 +139,9 @@ fun PhoneOrganizerScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
+                                    val fallbackName = stringResource(R.string.organizer_devices)
                                     Text(
-                                        text = stringResource(R.string.organizer_devices),
+                                        text = session.device.ifBlank { fallbackName },
                                         color = colors.onSurface,
                                         fontWeight = FontWeight.Medium,
                                     )

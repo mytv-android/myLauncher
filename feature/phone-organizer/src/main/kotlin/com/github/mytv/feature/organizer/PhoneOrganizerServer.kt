@@ -1013,9 +1013,15 @@ class PhoneOrganizerServer(
         return HttpSupport.json(200, JSONObject().put("ok", true))
     }
 
+    /** Ends a transfer on the session and republishes, so the device chip leaves "transferring". */
+    private fun endSessionTransfer(sessionId: String?) {
+        pairing.endTransfer(sessionId)
+        publish()
+    }
+
     private fun endUploadSession(upload: UploadContext) {
         if (activeUploadSessions.remove(upload.id)) {
-            pairing.endTransfer(upload.sessionId)
+            endSessionTransfer(upload.sessionId)
         }
         if (stopWhenIdle && activeTransfers() == 0) stop()
     }
@@ -1213,7 +1219,7 @@ class PhoneOrganizerServer(
             updatesTransfer(transfer.id) {
                 it.copy(state = TransferState.DONE, bytes = it.total)
             }
-            pairing.endTransfer(ticket.sessionId)
+            endSessionTransfer(ticket.sessionId)
         }
         return HttpSupport.chunked(200, "application/zip", input, mapOf(
             "Content-Disposition" to "attachment; filename=\"${ticket.name}\"",
@@ -1249,7 +1255,7 @@ class PhoneOrganizerServer(
             updatesTransfer(transfer.id) {
                 it.copy(state = TransferState.DONE, bytes = count)
             }
-            pairing.endTransfer(sessionId)
+            endSessionTransfer(sessionId)
         }
         val headers = HashMap<String, String>()
         headers["Accept-Ranges"] = "bytes"

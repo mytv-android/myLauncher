@@ -55,7 +55,8 @@ button{cursor:pointer;border:0;background:none}
 .chip.on{background:var(--primary-container);border-color:transparent;color:var(--on-primary-container)}
 .chip small{opacity:.72;font-weight:500}
 .bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.crumb{font-size:13px;color:var(--outline);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.crumb{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--outline);min-width:0;overflow-x:auto;white-space:nowrap}
+.crumb .chip{flex:none}
 button.primary{height:40px;padding:0 18px;border-radius:20px;background:var(--primary);color:var(--on-primary);font-weight:650}
 button.ghost{height:40px;padding:0 14px;border-radius:20px;border:1px solid var(--outline);font-weight:600}
 button.danger{height:40px;padding:0 16px;border-radius:20px;background:var(--error);color:var(--on-error);font-weight:650}
@@ -107,7 +108,7 @@ button:disabled{opacity:.4;cursor:default}
   display:grid;place-items:center;font-weight:700}
 .app-row .label{min-width:0}
 .app-row .label b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.app-row .label span{font-size:12px;color:var(--outline);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.app-row .label span{display:block;font-size:12px;color:var(--outline);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .app-row button{height:36px;padding:0 14px;border-radius:18px;border:1px solid var(--outline);font-size:13px}
 
 .dialog-wrap{position:fixed;inset:0;background:var(--scrim);display:grid;place-items:center;padding:20px;z-index:40}
