@@ -2423,6 +2423,11 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
 
     fun currentRows(): List<RowSnapshot> {
         if (page != "home") return emptyList()
+        if (restrictedMode == "elders") {
+            // 长辈模式的主页只有应用磁贴（EldersHome），状态与界面一致。
+            val tags = appRowItems().filterIsInstance<HomeItem.App>().map { it.tag }
+            return if (tags.isEmpty()) emptyList() else listOf(RowSnapshot("apps", tags))
+        }
         return homeRows().map { RowSnapshot(it.id, it.items.map { item -> item.tag }) }
     }
 
