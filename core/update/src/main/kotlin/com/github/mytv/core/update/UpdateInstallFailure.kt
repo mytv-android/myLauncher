@@ -1,6 +1,15 @@
 package com.github.mytv.core.update
 
 import android.content.pm.PackageInstaller
+import android.os.Build
+
+/**
+ * Below Android 12 a PackageInstaller session always requires user confirmation, and some TV
+ * ROMs do not handle the confirmation intent the system returns (for example CONFIRM_INSTALL).
+ * Hand the APK to the ROM's own installer before creating a session on those versions.
+ */
+fun preferSystemInstallerBeforeSession(sdkInt: Int): Boolean =
+    sdkInt < Build.VERSION_CODES.S
 
 /**
  * 会话被取消、被拦截或笼统失败时，换 ROM 自己的安装器再试一次通常能过去。

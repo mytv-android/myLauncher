@@ -22,4 +22,10 @@ class UpdateInstallFallbackTest {
         assertFalse(shouldFallbackToSystemInstaller(PackageInstaller.STATUS_SUCCESS))
         assertFalse(shouldFallbackToSystemInstaller(PackageInstaller.STATUS_PENDING_USER_ACTION))
     }
+
+    @Test
+    fun legacyAndroidVersionsPreferSystemInstallerBeforeSession() {
+        assertTrue(preferSystemInstallerBeforeSession(30))
+        assertFalse(preferSystemInstallerBeforeSession(31))
+    }
 }

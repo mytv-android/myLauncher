@@ -505,6 +505,19 @@ class UpdateManager(
             return
         }
         val silentExpected = silentInstallExpected()
+        if (!silentExpected && foreground &&
+            preferSystemInstallerBeforeSession(Build.VERSION.SDK_INT) &&
+            (launchContentSystemInstaller(apk) || launchFileSystemInstaller(apk))
+        ) {
+            UpdateNotifications.cancelPermissionNotification(appContext)
+            _state.value = _state.value.copy(
+                state = "ready",
+                permissionRequired = false,
+                installStage = UpdateInstallStage.WAITING_INSTALLER,
+                installFailure = null,
+            )
+            return
+        }
         _state.value = _state.value.copy(
             state = "ready",
             permissionRequired = false,
