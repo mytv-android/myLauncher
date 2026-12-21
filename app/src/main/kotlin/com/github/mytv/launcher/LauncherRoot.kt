@@ -620,7 +620,11 @@ fun LauncherRoot(model: LauncherModel) {
             clockText = model.clockText,
             tier = tier,
             hazeInput = hazeInput,
-            onTab = model::switchPage,
+            onTab = { target ->
+                model.switchPage(target)
+                // 触屏点 Tab：原来的焦点元素随旧页面消失，遥控焦点落到这个 Tab 上（遥控器经过 Tab 切页时焦点也在 Tab 上）
+                if (focus.current?.tag != "nav:$target") focus.request("nav:$target")
+            },
             onSettings = model::openQuickSettings,
             onSearch = { model.openSearch() },
             onAmbient = model::startAmbient,
