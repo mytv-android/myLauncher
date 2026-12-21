@@ -319,7 +319,7 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
 
     private val bing = BingDailyImage(
         java.io.File(appContext.filesDir, "bing"),
-        HttpBingFeed(),
+        HttpBingFeed { HttpBingFeed.endpointFor(settingsValues["bing_base_url"]) },
         HttpBingDownloader(),
     )
 
@@ -720,6 +720,7 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
                 val previousPin = settingsValues["pin"]
                 val previousUpdateUrl = settingsValues["update_url"]
                 val previousUpdateMirror = settingsValues["update_mirror"]
+                val previousBingBase = settingsValues["bing_base_url"]
                 settingsValues = values
                 highContrastFocus = values["high_contrast_focus"] == "true"
                 deviceTier = when (values["device_tier"]) {
@@ -745,6 +746,9 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
                     (previousCity != values["weather_city"] || previousWeatherBase != values["weather_base_url"])
                 ) {
                     scope.launch { weatherRepo.refresh() }
+                }
+                if (settingsLoaded && previousBingBase != values["bing_base_url"]) {
+                    scope.launch { refreshBing(force = true) }
                 }
                 if (settingsLoaded && previousUpdateUrl != values["update_url"]) {
                     updateManager.onUrlChanged(values["update_url"] ?: UpdateManager.DEFAULT_UPDATE_URL)
@@ -1735,15 +1739,21 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
     /** 每天最多请求一次（BingDailyImage 自己限流）；失败时保留已下载的图。 */
     private suspend fun bingLoop() {
         publishBing(withContext(Dispatchers.IO) { bing.images() })
+        // 接口地址来自设置（bing_base_url），设置读到之后再发第一次请求
+        _settingsReady.first { it }
         while (true) {
-            val height = appContext.resources.displayMetrics.heightPixels
-            when (val result = withContext(Dispatchers.IO) { bing.refresh(height) }) {
-                is com.github.mytv.data.media.BingRefresh.Ready -> publishBing(result.images)
-                is com.github.mytv.data.media.BingRefresh.SkippedForToday -> publishBing(result.images)
-                is com.github.mytv.data.media.BingRefresh.Fallback -> publishBing(result.images)
-                else -> Unit
-            }
+            refreshBing(force = false)
             delay(3 * 60 * 60_000L)
+        }
+    }
+
+    private suspend fun refreshBing(force: Boolean) {
+        val height = appContext.resources.displayMetrics.heightPixels
+        when (val result = withContext(Dispatchers.IO) { bing.refresh(height, force) }) {
+            is com.github.mytv.data.media.BingRefresh.Ready -> publishBing(result.images)
+            is com.github.mytv.data.media.BingRefresh.SkippedForToday -> publishBing(result.images)
+            is com.github.mytv.data.media.BingRefresh.Fallback -> publishBing(result.images)
+            else -> Unit
         }
     }
 

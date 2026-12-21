@@ -77,10 +77,11 @@ class BingDailyImage(
     private val store: BingStateStore =
         store ?: PropertiesBingStateStore(File(directory, STATE_FILE))
 
-    suspend fun refresh(screenHeightPx: Int): BingRefresh {
+    /** @param force 忽略「每天最多一次」（接口地址改了之后重新取一次）。 */
+    suspend fun refresh(screenHeightPx: Int, force: Boolean = false): BingRefresh {
         val today = dayKey(clock())
         var state = store.read()
-        if (state.lastRequestDay == today) {
+        if (!force && state.lastRequestDay == today) {
             return if (state.images.isEmpty()) {
                 BingRefresh.Fallback()
             } else {
@@ -209,10 +210,14 @@ class PropertiesBingStateStore(private val file: File) : BingStateStore {
 
 /** HTTP implementation of the HPImageArchive feed. */
 class HttpBingFeed(
-    private val endpoint: String = DEFAULT_ENDPOINT,
+    /** 每次请求时读取，调试设置 `bing_base_url` 改了之后不用重建。 */
+    private val endpointProvider: () -> String = { DEFAULT_ENDPOINT },
 ) : BingFeed {
+    constructor(endpoint: String) : this({ endpoint })
+
     override suspend fun fetch(): List<BingImage> = withContext(Dispatchers.IO) {
         var connection: HttpURLConnection? = null
+        val endpoint = endpointProvider()
         try {
             connection = URL(endpoint).openConnection() as HttpURLConnection
             connection.requestMethod = "GET"
@@ -234,6 +239,14 @@ class HttpBingFeed(
         const val DEFAULT_ENDPOINT =
             "https://cn.bing.com/HPImageArchive.aspx?format=js&idx=0&n=8&mkt=zh-CN"
         const val DEFAULT_ORIGIN = "https://cn.bing.com"
+        private const val FEED_PATH = "/HPImageArchive.aspx?format=js&idx=0&n=8&mkt=zh-CN"
+
+        /** 把基地址（替换 `https://cn.bing.com`，CONTRACT §4 `bing_base_url`）换成完整的接口地址；空或不是 http(s) 时用默认地址。 */
+        fun endpointFor(baseUrl: String?): String {
+            val base = baseUrl?.trim()?.trimEnd('/').orEmpty()
+            if (!base.startsWith("http://") && !base.startsWith("https://")) return DEFAULT_ENDPOINT
+            return base + FEED_PATH
+        }
 
         /** 站内相对路径补成 [origin] 下的完整地址；已是完整地址的原样返回。 */
         fun resolveUrl(path: String, origin: String = DEFAULT_ORIGIN): String = when {
