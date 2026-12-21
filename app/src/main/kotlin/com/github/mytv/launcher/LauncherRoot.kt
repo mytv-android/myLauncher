@@ -437,6 +437,10 @@ fun LauncherRoot(model: LauncherModel) {
                     return@onPreviewKeyEvent false
                 }
                 if (model.isIdleMode()) {
+                    // 屏保中左右键交给环境画面换上一段 / 下一段（§13），其余键退出
+                    if (model.ambientCanStep && (event.key == Key.DirectionLeft || event.key == Key.DirectionRight)) {
+                        return@onPreviewKeyEvent false
+                    }
                     val restore = focus.current?.tag
                     model.exitIdle()
                     if (restore != null) focus.request(restore)
@@ -636,6 +640,15 @@ fun LauncherRoot(model: LauncherModel) {
                     onPickMirror = model::pickUpdateMirror,
                     onBack = model::closeUpdate,
                 )
+            } else if (model.settingsWallpaperOpen) {
+                com.github.mytv.feature.settings.WallpaperSettingsPage(
+                    state = model.wallpaperPage,
+                    enabled = overlay == null,
+                    onSource = model::selectWallpaperSource,
+                    onIdle = model::cycleAmbientIdle,
+                    onOwnLoop = model::setOwnLoop,
+                    onPhotoRotate = model::togglePhotoRotate,
+                )
             } else {
                 SettingsPage(
                     hiddenApps = model.hiddenAppEntries(),
@@ -649,6 +662,8 @@ fun LauncherRoot(model: LauncherModel) {
                     onUpdate = model::openUpdate,
                     updateValue = model.updateSummary(),
                     onWidgetAuth = model::openLocalAuth,
+                    onWallpaper = model::openWallpaperSettings,
+                    wallpaperValue = stringResource(wallpaperSourceLabel(model.wallpaperPage.source)),
                     widgetAuthValue = when (widgetBindGranted) {
                         true -> stringResource(R.string.widget_auth_granted)
                         false -> stringResource(R.string.widget_auth_missing)
@@ -890,3 +905,12 @@ fun LauncherRoot(model: LauncherModel) {
         }
     }
     }
+
+private fun wallpaperSourceLabel(source: String): Int = when (source) {
+    "aerial" -> com.github.mytv.core.designsystem.R.string.wallpaper_aerial
+    "own" -> com.github.mytv.core.designsystem.R.string.wallpaper_own
+    "photo" -> com.github.mytv.core.designsystem.R.string.wallpaper_photo
+    "bing" -> com.github.mytv.core.designsystem.R.string.wallpaper_bing
+    "input" -> com.github.mytv.core.designsystem.R.string.wallpaper_input
+    else -> com.github.mytv.core.designsystem.R.string.wallpaper_builtin
+}

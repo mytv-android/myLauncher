@@ -44,7 +44,9 @@
     pushList: $('#pushList'),
     appList: $('#appList'),
     wallpaperInput: $('#wallpaperInput'),
+    wallpaperGrid: $('#wallpaperGrid'),
     clipInput: $('#clipInput'),
+    clipList: $('#clipList'),
     city: $('#city'),
     grant: $('#grant'),
     dialog: $('#dialog'),
@@ -681,6 +683,34 @@
   }
 
   // ------------------------------------------------------------------ desktop
+  // 图片要带 X-Session，不能直接放进 <img src>：取回后转成 blob 地址，按路径缓存
+  const blobCache = new Map()
+  function blobUrl(path) {
+    if (!blobCache.has(path)) {
+      blobCache.set(path, (async () => {
+        const response = await api('GET', path)
+        if (!response.ok) return null
+        return URL.createObjectURL(await response.blob())
+      })().catch(() => null))
+    }
+    return blobCache.get(path)
+  }
+
+  function showImage(holder, path) {
+    blobUrl(path).then((url) => {
+      if (!url) return
+      const img = document.createElement('img')
+      img.alt = ''
+      img.src = url
+      holder.textContent = ''
+      holder.append(img)
+    })
+  }
+
+  function svgIcon(name) {
+    return `<svg class="ico"><use href="/icons.svg#${name}"></use></svg>`
+  }
+
   async function loadDesktop() {
     try {
       const result = await jsonApi('GET', '/api/desktop')
@@ -689,6 +719,20 @@
       ui.city.value = data.weatherCity || ''
       renderApps(Array.isArray(data.apps) ? data.apps : [])
     } catch (_) {}
+    loadWallpapers()
+    loadClips()
+  }
+
+  function iconPath(app) {
+    return `/api/apps/icon?component=${encodeURIComponent(app.component)}&v=${app.iconVersion || 0}`
+  }
+
+  function avatarFor(app, big) {
+    const avatar = document.createElement('div')
+    avatar.className = big ? 'avatar big' : 'avatar'
+    avatar.textContent = (app.label || '?').slice(0, 1)
+    showImage(avatar, iconPath(app))
+    return avatar
   }
 
   function renderApps(apps) {
@@ -696,52 +740,308 @@
     for (const app of apps) {
       const row = document.createElement('div')
       row.className = 'app-row'
-      const avatar = document.createElement('div')
-      avatar.className = 'avatar'
-      avatar.textContent = (app.label || '?').slice(0, 1)
       const label = document.createElement('div')
       label.className = 'label'
       const title = document.createElement('b')
       title.textContent = app.label || ''
       const component = document.createElement('span')
-      component.textContent = app.component || ''
+      component.textContent = (app.component || '').split('/')[0]
       label.append(title, component)
-      const button = document.createElement('button')
-      button.textContent = '显示名称'
-      button.onclick = () => renameApp(app)
-      row.append(avatar, label, button)
+      const edit = document.createElement('button')
+      edit.className = 'icon-btn'
+      edit.innerHTML = svgIcon('edit')
+      row.onclick = () => editApp(app)
+      row.append(avatarFor(app, false), label, edit)
       ui.appList.append(row)
     }
   }
 
-  function renameApp(app) {
+  // 显示名称与图标（v3 §14「桌面」栏）：「恢复默认」回到应用自带的名称与图标，保存时才生效
+  function editApp(app) {
+    const body = document.createElement('div')
+    body.className = 'app-edit'
+    const fieldLabel = document.createElement('label')
+    const caption = document.createElement('span')
+    caption.textContent = '显示名称'
     const field = input(app.label || '')
-    showDialog('显示名称', field, [
+    fieldLabel.append(caption, field)
+
+    const preview = document.createElement('div')
+    preview.className = 'icon-preview'
+    let previewIcon = avatarFor(app, true)
+    const previewName = document.createElement('b')
+    previewName.textContent = app.label || ''
+    preview.append(previewIcon, previewName)
+    field.oninput = () => { previewName.textContent = field.value.trim() || app.defaultLabel || '' }
+
+    const picker = document.createElement('input')
+    picker.type = 'file'
+    picker.accept = 'image/png,image/jpeg,image/webp'
+    picker.hidden = true
+    let newIcon = null
+    let resetIcon = false
+    const swapIcon = (url) => {
+      const next = document.createElement('div')
+      next.className = 'avatar big'
+      next.textContent = (field.value.trim() || app.defaultLabel || '?').slice(0, 1)
+      if (url) {
+        const img = document.createElement('img')
+        img.alt = ''
+        img.src = url
+        next.textContent = ''
+        next.append(img)
+      }
+      previewIcon.replaceWith(next)
+      previewIcon = next
+    }
+    picker.onchange = () => {
+      const file = picker.files[0]
+      if (!file) return
+      newIcon = file
+      resetIcon = false
+      swapIcon(URL.createObjectURL(file))
+    }
+
+    const tools = document.createElement('div')
+    tools.className = 'tools'
+    const change = document.createElement('button')
+    change.className = 'ghost'
+    change.innerHTML = svgIcon('image')
+    change.append('更换图标')
+    change.onclick = () => picker.click()
+    const reset = document.createElement('button')
+    reset.className = 'ghost'
+    reset.textContent = '恢复默认'
+    reset.onclick = () => {
+      newIcon = null
+      resetIcon = !!app.customIcon
+      field.value = app.defaultLabel || app.label || ''
+      previewName.textContent = field.value
+      if (app.customIcon) swapIcon(null)
+      else {
+        previewIcon.replaceWith(avatarFor(app, true))
+        previewIcon = preview.firstChild
+      }
+    }
+    tools.append(change, reset)
+    body.append(fieldLabel, preview, tools, picker)
+
+    showDialog(app.label || '', body, [
       { label: '取消', className: 'ghost', run: async () => {} },
       {
         label: '保存',
         className: 'primary',
         run: async () => {
-          const result = await jsonApi('POST', '/api/apps/label', {
-            component: app.component,
-            label: field.value.trim(),
-          })
-          if (result.status !== 200) toast('失败')
-          else await loadDesktop()
+          const component = encodeURIComponent(app.component)
+          let ok = true
+          const name = field.value.trim()
+          if (name && name !== app.label) {
+            const result = name === app.defaultLabel
+              ? await jsonApi('DELETE', `/api/apps/label?component=${component}`)
+              : await jsonApi('POST', '/api/apps/label', { component: app.component, label: name })
+            ok = result.status === 200
+          }
+          if (newIcon) {
+            const response = await api('POST', `/api/desktop/icon?component=${component}`, newIcon, {
+              'Content-Type': newIcon.type || 'application/octet-stream',
+            })
+            ok = ok && response.ok
+          } else if (resetIcon) {
+            const result = await jsonApi('DELETE', `/api/desktop/icon?component=${component}`)
+            ok = ok && result.status === 200
+          }
+          if (!ok) toast('失败')
+          await loadDesktop()
         },
       },
     ])
   }
 
-  async function uploadRaw(path, file, headers) {
-    const response = await api('POST', path, file, Object.assign({
-      'Content-Type': file.type || 'application/octet-stream',
-    }, headers || {}))
-    if (!response.ok) {
-      toast(response.status === 415 ? '失败' : '失败')
-      return false
+  // ---- 壁纸照片：缩略图网格，当前一张带勾；点照片「设为壁纸」或「删除」，末尾的 + 上传
+  async function loadWallpapers() {
+    let items = []
+    try {
+      const result = await jsonApi('GET', '/api/desktop/wallpapers')
+      items = (result.data && Array.isArray(result.data.items)) ? result.data.items : []
+    } catch (_) {}
+    ui.wallpaperGrid.textContent = ''
+    for (const item of items) {
+      const tile = document.createElement('button')
+      tile.className = 'thumb-tile' + (item.current ? ' on' : '')
+      const pic = document.createElement('div')
+      pic.className = 'pic'
+      const path = thumbPath(item)
+      showImage(pic, path)
+      tile.append(pic)
+      if (item.current) {
+        const badge = document.createElement('span')
+        badge.className = 'badge'
+        badge.innerHTML = svgIcon('check')
+        tile.append(badge)
+      }
+      tile.onclick = () => wallpaperActions(item)
+      ui.wallpaperGrid.append(tile)
     }
-    return true
+    const add = document.createElement('button')
+    add.className = 'thumb-tile add'
+    add.innerHTML = svgIcon('plus')
+    add.onclick = () => ui.wallpaperInput.click()
+    ui.wallpaperGrid.append(add)
+  }
+
+  function thumbPath(item) {
+    return `/api/desktop/wallpapers/thumb?name=${encodeURIComponent(item.name)}&v=${item.modified || 0}`
+  }
+
+  function wallpaperActions(item) {
+    const pic = document.createElement('div')
+    pic.className = 'dialog-preview'
+    showImage(pic, thumbPath(item))
+    const name = encodeURIComponent(item.name)
+    const actions = []
+    if (!item.current) {
+      actions.push({
+        label: '设为壁纸',
+        className: 'primary',
+        run: async () => {
+          const result = await jsonApi('POST', '/api/desktop/wallpapers/choose', { name: item.name })
+          toast(result.status === 200 ? '已设为壁纸' : '失败')
+          await loadWallpapers()
+        },
+      })
+    }
+    actions.push({
+      label: '删除',
+      className: 'danger',
+      run: async () => {
+        const result = await jsonApi('DELETE', `/api/desktop/wallpapers?name=${name}`)
+        toast(result.status === 200 ? '已删除' : '失败')
+        await loadWallpapers()
+      },
+    })
+    actions.push({ label: '取消', className: 'ghost', run: async () => {} })
+    showDialog('壁纸照片', pic, actions)
+  }
+
+  async function uploadWallpapers(files) {
+    let done = 0
+    for (const file of files) {
+      const response = await api('POST', '/api/desktop/wallpaper', file, {
+        'Content-Type': file.type || 'application/octet-stream',
+      })
+      if (response.ok) done++
+    }
+    toast(done === files.length ? '已设为壁纸' : '失败')
+    await loadWallpapers()
+  }
+
+  // ---- 屏保视频：列表显示大小与时长；上传用原始请求体（不分片），带进度
+  function fmtDuration(ms) {
+    const total = Math.round((Number(ms) || 0) / 1000)
+    if (!total) return ''
+    const p = (n) => String(n).padStart(2, '0')
+    const h = Math.floor(total / 3600)
+    const m = Math.floor((total % 3600) / 60)
+    const sec = total % 60
+    return h ? `${h}:${p(m)}:${p(sec)}` : `${m}:${p(sec)}`
+  }
+
+  function clipRow(name, parts, onMore) {
+    const row = document.createElement('div')
+    row.className = 'row'
+    const thumb = document.createElement('div')
+    thumb.className = 'thumb'
+    thumb.innerHTML = svgIcon('play')
+    const box = document.createElement('div')
+    box.className = 'name'
+    const title = document.createElement('b')
+    title.textContent = name
+    const meta = document.createElement('span')
+    meta.className = 'meta'
+    for (const part of parts) {
+      if (!part) continue
+      const piece = document.createElement('span')
+      piece.textContent = part
+      meta.append(piece)
+    }
+    box.append(title, meta)
+    const actions = document.createElement('div')
+    actions.className = 'actions'
+    if (onMore) {
+      const more = document.createElement('button')
+      more.innerHTML = svgIcon('more')
+      more.onclick = onMore
+      actions.append(more)
+    }
+    row.append(thumb, box, actions)
+    return { row, meta }
+  }
+
+  async function loadClips() {
+    let items = []
+    try {
+      const result = await jsonApi('GET', '/api/clips')
+      items = (result.data && Array.isArray(result.data.items)) ? result.data.items : []
+    } catch (_) {}
+    for (const old of ui.clipList.querySelectorAll('.row:not(.uploading)')) old.remove()
+    for (const item of items) {
+      const { row } = clipRow(item.name, [fmtSize(item.size), fmtDuration(item.durationMs)], () => clipActions(item))
+      ui.clipList.append(row)
+    }
+    ui.clipList.hidden = !ui.clipList.children.length
+  }
+
+  function clipActions(item) {
+    showDialog(item.name, '', [
+      {
+        label: '删除',
+        className: 'danger',
+        run: async () => {
+          const result = await jsonApi('DELETE', `/api/clips?name=${encodeURIComponent(item.name)}`)
+          toast(result.status === 200 ? '已删除' : '失败')
+          await loadClips()
+        },
+      },
+      { label: '取消', className: 'ghost', run: async () => {} },
+    ])
+  }
+
+  function uploadClip(file) {
+    return new Promise((resolve) => {
+      const { row, meta } = clipRow(file.name, ['上传中', '0%'], null)
+      row.classList.add('uploading')
+      ui.clipList.hidden = false
+      ui.clipList.prepend(row)
+      const percent = meta.lastChild
+      const xhr = new XMLHttpRequest()
+      xhr.open('POST', '/api/clips')
+      xhr.setRequestHeader('X-Session', state.session || '')
+      xhr.setRequestHeader('X-Filename', encodeURIComponent(file.name))
+      xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream')
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable && percent) percent.textContent = `${Math.round((event.loaded / event.total) * 100)}%`
+      }
+      const finish = (ok) => {
+        row.remove()
+        loadClips()
+        resolve(ok)
+      }
+      xhr.onload = () => {
+        if (xhr.status === 401) {
+          logout('连接已断开')
+          return finish(false)
+        }
+        if (xhr.status !== 200) {
+          toast(xhr.status === 415 ? '无法播放这个视频' : xhr.status === 413 ? '空间不足' : '失败')
+        }
+        finish(xhr.status === 200)
+      }
+      xhr.onerror = () => {
+        toast('连接已断开')
+        finish(false)
+      }
+      xhr.send(file)
+    })
   }
 
   // ------------------------------------------------------------------ more
@@ -855,21 +1155,16 @@
     }
   }
 
-  $('#wallpaperChoose').onclick = () => ui.wallpaperInput.click()
   ui.wallpaperInput.onchange = async () => {
-    const file = ui.wallpaperInput.files[0]
-    if (file && await uploadRaw('/api/desktop/wallpaper', file)) {
-      $('#wallpaperName').textContent = file.name
-    }
+    const files = Array.from(ui.wallpaperInput.files)
     ui.wallpaperInput.value = ''
+    if (files.length) await uploadWallpapers(files)
   }
   $('#clipChoose').onclick = () => ui.clipInput.click()
   ui.clipInput.onchange = async () => {
-    const file = ui.clipInput.files[0]
-    if (file && await uploadRaw('/api/clips', file, { 'X-Filename': file.name })) {
-      $('#clipName').textContent = file.name
-    }
+    const files = Array.from(ui.clipInput.files)
     ui.clipInput.value = ''
+    for (const file of files) await uploadClip(file)
   }
   $('#saveCity').onclick = async () => {
     const result = await jsonApi('POST', '/api/desktop/weather', { city: ui.city.value.trim() })

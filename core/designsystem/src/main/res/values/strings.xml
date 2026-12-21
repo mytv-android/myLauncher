@@ -70,4 +70,20 @@
     <string name="organizer_quit">断开连接</string>
     <string name="parent">家长</string>
     <string name="parent_pin">家长 PIN</string>
+    <string name="settings_wallpaper">壁纸</string>
+    <string name="wallpaper_aerial">航拍</string>
+    <string name="wallpaper_own">自己的视频</string>
+    <string name="wallpaper_photo">照片</string>
+    <string name="wallpaper_bing">必应每日一图</string>
+    <string name="wallpaper_builtin">内置壁纸</string>
+    <string name="wallpaper_input">信号源画面</string>
+    <string name="wallpaper_latest">最新</string>
+    <string name="wallpaper_loop_all">全部轮播</string>
+    <string name="wallpaper_loop_one">单段循环</string>
+    <string name="wallpaper_rotate_daily">每天轮换</string>
+    <string name="ambient_idle">空闲后进入环境模式</string>
+    <string name="ambient_idle_off">关闭</string>
+    <string name="ambient_idle_10">10 秒</string>
+    <string name="ambient_idle_30">30 秒</string>
+    <string name="ambient_idle_60">60 秒</string>
 </resources>

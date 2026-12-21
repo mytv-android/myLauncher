@@ -50,8 +50,9 @@ fun AmbientMode(model: LauncherModel) {
             modifier = Modifier.fillMaxSize(),
             onSurfaceView = model::attachAmbientSurface,
             onExit = { model.exitIdle() },
-            onPreviousClip = {},
-            onNextClip = {},
+            // 屏保中左右键切换上一段 / 下一段（§13）；环境模式与只有一段时任意键退出
+            onPreviousClip = if (model.ambientCanStep) model::ambientPrevious else null,
+            onNextClip = if (model.ambientCanStep) model::ambientNext else null,
         )
     }
 }

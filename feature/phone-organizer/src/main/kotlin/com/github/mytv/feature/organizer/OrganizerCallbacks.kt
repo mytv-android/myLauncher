@@ -19,14 +19,17 @@ interface OrganizerCallbacks {
     /** Persists the weather city chosen on the phone page. */
     fun onWeatherCityChanged(city: String)
 
-    /** A wallpaper photo was pushed; [file] is a private copy. */
+    /** A wallpaper photo was uploaded or picked on the page; it is now the current photo. */
     fun onWallpaperChanged(file: File)
 
-    /** A custom app icon was pushed; [file] is private. */
-    fun onIconChanged(component: String, file: File)
+    /** A custom app icon was pushed ([file] is private), or reset to the app's own when null. */
+    fun onIconChanged(component: String, file: File?)
 
     /** A personal video finished uploading into the private ambient folder. */
     fun onClipUploaded(file: File)
+
+    /** A wallpaper photo or a personal video was deleted on the page. */
+    fun onDesktopContentChanged()
 
     /** Ask the launcher to show a pushed/opened file. */
     fun onOpenFile(request: OpenRequest)
@@ -68,9 +71,11 @@ open class DefaultOrganizerCallbacks(private val context: Context) : OrganizerCa
 
     override fun onWallpaperChanged(file: File) = Unit
 
-    override fun onIconChanged(component: String, file: File) = Unit
+    override fun onIconChanged(component: String, file: File?) = Unit
 
     override fun onClipUploaded(file: File) = Unit
+
+    override fun onDesktopContentChanged() = Unit
 
     override fun onOpenFile(request: OpenRequest) = Unit
 

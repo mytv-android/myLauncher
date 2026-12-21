@@ -33,6 +33,8 @@ dependencies {
     api(project(":data:files"))
     api(project(":data:apps"))
     implementation(project(":core:install"))
+    implementation(project(":core:ambient"))
+    implementation(project(":data:media"))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.material3)

@@ -94,7 +94,9 @@ class AppsRepository(private val context: Context) {
             } catch (_: Exception) {
                 component.packageName
             }
-            val icon = try {
+            // 手机网页「更换图标」设置的图标优先；有自定义图标时应用页不用 banner，用图标加名称合成
+            val customIcon = CustomIcons.fileFor(context, key)?.let { CustomIcons.load(it, 144) }
+            val icon = customIcon ?: try {
                 val drawable = if (android.os.Build.VERSION.SDK_INT >= 25) {
                     activity.getBadgedIcon(0)
                 } else {
@@ -104,7 +106,7 @@ class AppsRepository(private val context: Context) {
             } catch (_: Exception) {
                 null
             }
-            val banner = try {
+            val banner = if (customIcon != null) null else try {
                 info.loadBanner(context.packageManager)?.toBitmap(480, 270)
             } catch (_: Exception) {
                 null
@@ -125,6 +127,7 @@ class AppsRepository(private val context: Context) {
                 banner,
                 versionCode,
                 packageInfo?.lastUpdateTime ?: 0L,
+                iconKey = if (customIcon != null) "custom:${CustomIcons.versionOf(context, key)}" else "",
             )
         }
         return out.sortedWith(

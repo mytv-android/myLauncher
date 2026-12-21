@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -93,6 +95,8 @@ fun SettingsPage(
     updateValue: String = "",
     onWidgetAuth: () -> Unit = {},
     widgetAuthValue: String = "",
+    onWallpaper: () -> Unit = {},
+    wallpaperValue: String = "",
     modifier: Modifier = Modifier,
 ) {
     Box(
@@ -107,8 +111,12 @@ fun SettingsPage(
                 fontSize = 30.sp,
                 fontWeight = FontWeight.SemiBold,
             )
+            // 已隐藏的应用展开后超出一屏，焦点移到下面的行时滚动跟上
             Column(
-                modifier = Modifier.padding(top = 26.dp),
+                modifier = Modifier
+                    .padding(top = 26.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 SettingsRow(
@@ -125,6 +133,13 @@ fun SettingsPage(
                     ),
                     enabled = enabled,
                     onClick = onToggleHighContrast,
+                )
+                SettingsRow(
+                    tag = "settings:wallpaper",
+                    label = stringResource(DsR.string.settings_wallpaper),
+                    value = wallpaperValue,
+                    enabled = enabled,
+                    onClick = onWallpaper,
                 )
                 SettingsRow(
                     tag = "settings:organizer",

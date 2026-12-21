@@ -110,6 +110,16 @@ enum class ScreensaverHandoff {
     RESTART,
 }
 
+/**
+ * A still picture shown instead of video: a photo, the Bing image, the built-in wallpaper, or the
+ * fallback after video failed. [info] replaces the clip line (the Bing copyright).
+ */
+class AmbientStill(
+    val source: AmbientSource,
+    val bitmap: android.graphics.Bitmap?,
+    val info: String? = null,
+)
+
 /** What the playback controller does after a clip fails. */
 enum class AmbientFailureAction {
     NEXT_CLIP,
@@ -140,6 +150,12 @@ data class AmbientState(
     val dimmed: Boolean = false,
     val stillFrame: ImageBitmap? = null,
     val showInfo: Boolean = true,
+    /** Live picture of this TV input (source [AmbientSource.INPUT]); null otherwise. */
+    val inputId: String? = null,
+    /** Replaces the clip title line, e.g. the Bing copyright text. */
+    val infoText: String? = null,
+    /** Display aspect of the playing video (width / height), 0 while unknown; the surface is cropped to fill. */
+    val videoAspect: Float = 0f,
 ) {
     val videoSurfaceVisible: Boolean
         get() = clip != null &&

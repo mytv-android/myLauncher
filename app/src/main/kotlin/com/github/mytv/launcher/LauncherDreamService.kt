@@ -14,8 +14,12 @@ import com.github.mytv.core.ambient.AmbientSky
 import com.github.mytv.core.ambient.AmbientWeather
 import com.github.mytv.core.ambient.FrameGrabGuard
 import com.github.mytv.core.designsystem.MyLauncherTheme
-import com.github.mytv.data.media.AmbientPlaylist
+import com.github.mytv.core.ambient.AmbientSource
+import com.github.mytv.core.ambient.WallpaperImage
 import com.github.mytv.data.media.AmbientResume
+import com.github.mytv.data.media.BingDailyImage
+import com.github.mytv.data.media.HttpBingDownloader
+import com.github.mytv.data.media.HttpBingFeed
 import com.github.mytv.data.media.SharedPreferencesAmbientResumeStore
 import com.github.mytv.data.weather.LunarCalendar
 import com.github.mytv.data.weather.LunarText
@@ -30,6 +34,7 @@ import kotlinx.coroutines.launch
 
 class LauncherDreamService : DreamService() {
     private var controller: AmbientPlaybackController? = null
+    private var sources: AmbientSources? = null
     private var resume: AmbientResume? = null
     private var weatherRepository: WeatherRepository? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -48,15 +53,22 @@ class LauncherDreamService : DreamService() {
         )
         controller = playback
         playback.setHostActive(true)
-        val clips = try {
-            AmbientPlaylist.load(assets)
-        } catch (_: Exception) {
-            emptyList()
+        // 与桌面内屏保相同的来源（「壁纸」页）；信号源画面不作屏保内容
+        val values = SettingsStore(this).values.value
+        WallpaperImage.configure(
+            photo = AmbientSources.sourceOf(values) == AmbientSource.PHOTO,
+            daily = values[AmbientSources.KEY_PHOTO_ROTATE] == "true",
+        )
+        val bingImages = runCatching {
+            BingDailyImage(
+                java.io.File(filesDir, AmbientSources.BING_DIR),
+                HttpBingFeed { HttpBingFeed.endpointFor(null) },
+                HttpBingDownloader(),
+            ).images()
+        }.getOrDefault(emptyList())
+        sources = AmbientSources(this, playback, resumeStore, scope).also {
+            it.start(values, saver = true, bing = bingImages)
         }
-        val rotation = resumeStore.rotationFor(clips.map { it.id })
-        val selected = clips.filter { it.id in rotation }.ifEmpty { clips }
-        playback.setPlaylist(selected)
-        playback.start(resumeStore.resumePoint())
         val weather = WeatherRepository(this).also { repo ->
             weatherRepository = repo
             scope.launch { repo.refresh() }
@@ -96,8 +108,8 @@ class LauncherDreamService : DreamService() {
                                 if (view == null) playback.detachSurface() else playback.attachSurface(view)
                             },
                             onExit = { finish() },
-                            onPreviousClip = { playback.previousClip() },
-                            onNextClip = { playback.nextClip() },
+                            onPreviousClip = { sources?.previous() },
+                            onNextClip = { sources?.next() },
                         )
                     }
                 }
@@ -111,6 +123,8 @@ class LauncherDreamService : DreamService() {
                 store.saveOnLeave(clip.id, controller?.state?.value?.positionMs ?: 0L)
             }
         }
+        sources?.stop()
+        sources = null
         controller?.setHostActive(false)
         controller?.release()
         controller = null

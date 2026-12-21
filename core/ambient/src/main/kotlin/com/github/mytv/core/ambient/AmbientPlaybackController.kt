@@ -20,8 +20,10 @@ import android.view.SurfaceView
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.VideoSize
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.CacheWriter
@@ -29,6 +31,7 @@ import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.datasource.DataSpec
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -109,16 +112,33 @@ class AmbientPlaybackController(
     private var ambientEnteredAt: Long = 0L
     private val clockDrift = ClockDrift()
     private var lastDriftMinute: Long = Long.MIN_VALUE
+    private var loopOne: Boolean = false
+
+    /**
+     * The host asked for video (start) and has not paused or left since. Foreground and network
+     * callbacks only restart playback while this is set, so a released player is not revived
+     * behind the home screen.
+     */
+    private var playRequested: Boolean = false
+    private var remoteSourceFactory: DefaultMediaSourceFactory? = null
+    private var localSourceFactory: DefaultMediaSourceFactory? = null
+
+    /**
+     * Supplies the photo or wallpaper shown when video cannot play (§13 failure ladder: after three
+     * failed clips, or without network). Called off the main thread.
+     */
+    var stillProvider: (() -> AmbientStill?)? = null
 
     init {
         registerNetworkCallback()
         registerActivityCallbacks()
     }
 
-    /** Installs the playlist and selects the first clip. */
-    fun setPlaylist(clips: List<AmbientClip>, source: AmbientSource = AmbientSource.AERIAL) {
+    /** Installs the playlist and selects the first clip; [loopOne] repeats the current clip. */
+    fun setPlaylist(clips: List<AmbientClip>, source: AmbientSource = AmbientSource.AERIAL, loopOne: Boolean = false) {
         this.clips = clips
         this.source = source
+        this.loopOne = loopOne
         val resumeIndex = initialResumePoint?.let { point ->
             clips.indexOfFirst { it.id == point.clipId }.takeIf { it >= 0 }
         }
@@ -159,6 +179,7 @@ class AmbientPlaybackController(
     /** Starts or resumes the current clip. */
     fun start(resume: AmbientResumePoint? = initialResumePoint) {
         finalRelease = false
+        playRequested = true
         if (resume != null) {
             val resumeIndex = clips.indexOfFirst { it.id == resume.clipId }
             if (resumeIndex >= 0) index = resumeIndex
@@ -185,8 +206,8 @@ class AmbientPlaybackController(
             showFallback(AmbientFailureAction.PHOTOS_OR_WALLPAPER)
             return
         }
-        exoPlayer.setMediaItem(MediaItem.fromUri(uri))
-        exoPlayer.repeatMode = Player.REPEAT_MODE_OFF
+        exoPlayer.setMediaSource(mediaSourceFor(uri))
+        exoPlayer.repeatMode = if (loopOne) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
         exoPlayer.volume = 0f
         exoPlayer.prepare()
         if (position > 0) exoPlayer.seekTo(position)
@@ -198,19 +219,67 @@ class AmbientPlaybackController(
                 positionMs = position,
                 player = AmbientPlayerStatus.PLAYING,
                 stillFrame = null,
+                inputId = null,
+                infoText = null,
+                videoAspect = 0f,
             )
         }
         startTicker()
         startFirstFrameWatchdog()
     }
 
+    /** Shows a still picture (photo, Bing image, built-in wallpaper) instead of video. */
+    fun showStill(still: AmbientStill) {
+        stopVideoForStatic()
+        updateState {
+            it.copy(
+                source = still.source,
+                clip = null,
+                positionMs = 0L,
+                player = AmbientPlayerStatus.NONE,
+                stillFrame = still.bitmap?.asImageBitmap(),
+                inputId = null,
+                infoText = still.info,
+                videoAspect = 0f,
+            )
+        }
+    }
+
+    /** Shows the live picture of a TV input; [AmbientScreen] hosts the TvView. */
+    fun showInput(inputId: String) {
+        stopVideoForStatic()
+        updateState {
+            it.copy(
+                source = AmbientSource.INPUT,
+                clip = null,
+                positionMs = 0L,
+                player = AmbientPlayerStatus.NONE,
+                stillFrame = null,
+                inputId = inputId,
+                infoText = null,
+                videoAspect = 0f,
+            )
+        }
+    }
+
+    private fun stopVideoForStatic() {
+        finalRelease = false
+        playRequested = false
+        firstFrameJob?.cancel()
+        if (player != null) releasePlayer()
+        ambientEnteredAt = if (ambientEnteredAt == 0L) SystemClock.elapsedRealtime() else ambientEnteredAt
+        startTicker()
+    }
+
     fun pause() {
+        playRequested = false
         player?.pause()
         updateState { it.copy(player = if (player == null) AmbientPlayerStatus.RELEASED else AmbientPlayerStatus.PAUSED) }
     }
 
     /** Releases the decoder when the host goes to the background; reusable afterwards. */
     fun releaseDecoderForBackground() {
+        playRequested = false
         cancelTimers()
         releasePlayer()
         stopTicker()
@@ -232,13 +301,13 @@ class AmbientPlaybackController(
     fun nextClip() {
         if (clips.isEmpty()) return
         index = (index + 1) % clips.size
-        restartCurrent()
+        restartCurrent(fromStart = true)
     }
 
     fun previousClip() {
         if (clips.isEmpty()) return
         index = (index - 1 + clips.size) % clips.size
-        restartCurrent()
+        restartCurrent(fromStart = true)
     }
 
     fun currentResumePoint(): AmbientResumePoint? {
@@ -311,32 +380,45 @@ class AmbientPlaybackController(
         }
     }
 
-    private fun restartCurrent() {
+    private fun restartCurrent(fromStart: Boolean = false) {
         val clip = clips.getOrNull(index) ?: return
-        val position = if (source == AmbientSource.AERIAL) 0L else _state.value.positionMs
+        val position = if (fromStart || source == AmbientSource.AERIAL) 0L else _state.value.positionMs
         player?.stop()
         initialResumePoint = AmbientResumePoint(clip.id, position, System.currentTimeMillis())
         start(initialResumePoint)
     }
 
+    /** Network clips go through the shared cache; own videos are local files and are read directly. */
+    private fun mediaSourceFor(uri: String): MediaSource {
+        val item = MediaItem.fromUri(uri)
+        val remote = uri.startsWith("http://") || uri.startsWith("https://")
+        val factory = if (remote) {
+            remoteSourceFactory ?: run {
+                val httpFactory = DefaultHttpDataSource.Factory()
+                    .setConnectTimeoutMs(CONNECT_TIMEOUT_MS)
+                    .setReadTimeoutMs(READ_TIMEOUT_MS)
+                    .setAllowCrossProtocolRedirects(true)
+                runCatching {
+                    DefaultMediaSourceFactory(
+                        CacheDataSource.Factory()
+                            .setCache(sharedCache())
+                            .setUpstreamDataSourceFactory(httpFactory)
+                            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR),
+                    )
+                }.getOrElse {
+                    DefaultMediaSourceFactory(httpFactory)
+                }.also { remoteSourceFactory = it }
+            }
+        } else {
+            localSourceFactory ?: DefaultMediaSourceFactory(DefaultDataSource.Factory(appContext))
+                .also { localSourceFactory = it }
+        }
+        return factory.createMediaSource(item)
+    }
+
     private fun ensurePlayer(): ExoPlayer? {
         player?.let { return it }
-        val httpFactory = DefaultHttpDataSource.Factory()
-            .setConnectTimeoutMs(CONNECT_TIMEOUT_MS)
-            .setReadTimeoutMs(READ_TIMEOUT_MS)
-            .setAllowCrossProtocolRedirects(true)
-        val mediaSourceFactory = runCatching {
-            DefaultMediaSourceFactory(
-                CacheDataSource.Factory()
-                    .setCache(sharedCache())
-                    .setUpstreamDataSourceFactory(httpFactory)
-                    .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR),
-            )
-        }.getOrElse {
-            DefaultMediaSourceFactory(httpFactory)
-        }
         val created = ExoPlayer.Builder(appContext)
-            .setMediaSourceFactory(mediaSourceFactory)
             .build()
         created.volume = 0f
         created.addListener(playerListener)
@@ -346,6 +428,12 @@ class AmbientPlaybackController(
     }
 
     private val playerListener = object : Player.Listener {
+        override fun onVideoSizeChanged(videoSize: VideoSize) {
+            if (videoSize.width <= 0 || videoSize.height <= 0) return
+            val aspect = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
+            updateState { it.copy(videoAspect = aspect) }
+        }
+
         override fun onRenderedFirstFrame() {
             firstFrameRendered = true
             consecutiveFailures = 0
@@ -379,7 +467,7 @@ class AmbientPlaybackController(
                 showFallback(AmbientFailureAction.PHOTOS_OR_WALLPAPER)
             } else {
                 index = (index + 1) % clips.size.coerceAtLeast(1)
-                restartCurrent()
+                restartCurrent(fromStart = true)
             }
         }
     }
@@ -436,7 +524,7 @@ class AmbientPlaybackController(
                     showFallback(AmbientFailureAction.PHOTOS_OR_WALLPAPER)
                 } else {
                     index = (index + 1) % clips.size.coerceAtLeast(1)
-                    restartCurrent()
+                    restartCurrent(fromStart = true)
                 }
             }
         }
@@ -458,7 +546,25 @@ class AmbientPlaybackController(
                 source = fallbackSource,
                 player = AmbientPlayerStatus.RELEASED,
                 stillFrame = still?.asImageBitmap(),
+                inputId = null,
+                infoText = null,
             )
+        }
+        val provider = stillProvider ?: return
+        if (still != null) return
+        // 没有预置关键帧（自己的视频、网络关键帧）时用照片或壁纸，而不是只剩黑底与时钟
+        scope.launch(Dispatchers.IO) {
+            val fallback = runCatching { provider() }.getOrNull() ?: return@launch
+            mainHandler.post {
+                if (_state.value.player != AmbientPlayerStatus.RELEASED || player != null) return@post
+                updateState {
+                    it.copy(
+                        source = fallback.source,
+                        stillFrame = fallback.bitmap?.asImageBitmap() ?: it.stillFrame,
+                        infoText = fallback.info,
+                    )
+                }
+            }
         }
     }
 
@@ -627,7 +733,7 @@ class AmbientPlaybackController(
     private fun isHostForeground(): Boolean = explicitHostActive || activityCount > 0
 
     private fun maybeResumeOnForeground() {
-        if (finalRelease || clips.isEmpty()) return
+        if (finalRelease || clips.isEmpty() || !playRequested) return
         if (!isHostForeground()) return
         if (_state.value.player == AmbientPlayerStatus.RELEASED) {
             start(currentResumePoint() ?: initialResumePoint)
@@ -689,7 +795,8 @@ class AmbientPlaybackController(
             override fun onAvailable(network: Network) {
                 networkAvailable = true
                 metered = manager.isActiveNetworkMetered
-                if (_state.value.player == AmbientPlayerStatus.RELEASED &&
+                if (playRequested &&
+                    _state.value.player == AmbientPlayerStatus.RELEASED &&
                     clips.getOrNull(index) != null &&
                     isHostForeground()
                 ) {
@@ -702,7 +809,11 @@ class AmbientPlaybackController(
                 metered = manager.isActiveNetworkMetered
                 if (!networkAvailable) {
                     mainHandler.post {
-                        showFallback(AmbientFailureAction.PHOTOS_OR_WALLPAPER)
+                        // 只有网络片源受断网影响；自己的视频是本地文件，照片与信号源画面不走播放器
+                        val remote = clips.getOrNull(index)?.urlFor(quality)?.startsWith("http") == true
+                        if (playRequested && player != null && remote) {
+                            showFallback(AmbientFailureAction.PHOTOS_OR_WALLPAPER)
+                        }
                     }
                 }
             }

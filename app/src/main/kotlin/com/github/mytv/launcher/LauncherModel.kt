@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.AndroidUiDispatcher
 import com.github.mytv.core.ambient.AmbientPlaybackController
@@ -54,7 +55,12 @@ import com.github.mytv.data.channels.ChannelRepository
 import com.github.mytv.data.channels.WatchNextEntry
 import com.github.mytv.data.channels.WatchNextRepository
 import com.github.mytv.data.channels.WatchlistRepository
-import com.github.mytv.data.media.AmbientPlaylist
+import com.github.mytv.core.ambient.AmbientSource
+import com.github.mytv.core.ambient.WallpaperImage
+import com.github.mytv.data.media.UserClips
+import com.github.mytv.feature.settings.AMBIENT_IDLE_CHOICES
+import com.github.mytv.feature.settings.WallpaperPageState
+import com.github.mytv.feature.settings.WallpaperTags
 import com.github.mytv.data.media.BingDailyImage
 import com.github.mytv.data.media.BingStoredImage
 import com.github.mytv.data.media.HttpBingDownloader
@@ -106,6 +112,18 @@ import kotlinx.coroutines.withContext
 private const val WEATHER_VISIBLE_MS = 3L * 60 * 60 * 1000
 private const val PERMISSION_READ_TV_LISTINGS = "android.permission.READ_TV_LISTINGS"
 private const val KEY_RECENT_APP = "last_app"
+
+/** 「壁纸」页的设置键：变了要重算静态壁纸与页面。 */
+private val WALLPAPER_KEYS = listOf(
+    AmbientSources.KEY_SOURCE,
+    AmbientSources.KEY_PHOTO_ROTATE,
+    AmbientSources.KEY_BING_PICK,
+    AmbientSources.KEY_OWN_LOOP,
+    AmbientSources.KEY_INPUT,
+    "ambient_idle_s",
+)
+private const val PREVIEW_W = 640
+private const val PREVIEW_H = 360
 
 private val SYSTEM_PACKAGES = setOf(
     "com.android.systemui",
@@ -253,6 +271,9 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
     var ambientState by mutableStateOf(ambientController.state.value)
         private set
 
+    /** 环境模式与屏保按「壁纸」页的来源放内容（§13）。 */
+    private val ambientSources = AmbientSources(appContext, ambientController, ambientResume, scope)
+
     val focus = TvFocusState()
     val theme = ThemeController(scope)
 
@@ -325,13 +346,19 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
         HttpBingDownloader(),
     )
 
-    /** 必应每日一图（v3 §13）：「此刻」卡的背景，署名常显；没有时用内置壁纸。 */
+    /** 必应每日一图（v3 §13）：选定的一张（默认最新）的文件 URI 与 copyright。 */
     var bingImage by mutableStateOf<Pair<String, String>?>(null)
         private set
 
-    /** 有壁纸照片（`filesDir/wallpaper`）。壁纸来源设置页还没有，暂时以用户最后设置的照片优先于必应图。 */
-    var wallpaperPhotoSet by mutableStateOf(false)
+    /** 本机保存的必应图（最多 8 张，最新的在前）。 */
+    private var bingImages: List<BingStoredImage> = emptyList()
+
+    /** 「壁纸」页（桌面设置）。 */
+    var settingsWallpaperOpen by mutableStateOf(false)
         private set
+    var wallpaperPage by mutableStateOf(com.github.mytv.feature.settings.WallpaperPageState())
+        private set
+    private var wallpaperPageJob: Job? = null
 
     /** 最近从桌面打开的应用（「此刻」卡的「打开「X」」）。 */
     var recentPackage by mutableStateOf(recentPrefs.getString(KEY_RECENT_APP, null))
@@ -534,7 +561,7 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
                 clock = clockText,
                 dateLine = listOfNotNull(dateText, lunarText, weather).filter { it.isNotBlank() }.joinToString(" · "),
                 openLabel = recent?.label,
-                credit = if (wallpaperPhotoSet) null else bingImage?.second?.takeIf { it.isNotBlank() },
+                credit = if (staticWallpaperIsBing()) bingImage?.second?.takeIf { it.isNotBlank() } else null,
             )
         }
 
@@ -688,13 +715,9 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
         scope.launch {
             // 壁纸照片换了（网页上传、查看页「设为壁纸」）：背景、冻结模糊与「壁纸」取色跟着换
             com.github.mytv.core.ambient.WallpaperImage.version.collect { version ->
-                wallpaperPhotoSet = withContext(Dispatchers.IO) {
-                    com.github.mytv.core.ambient.WallpaperImage.currentPhoto(appContext) != null
-                }
                 if (version == 0) return@collect
-                wallpaperSeed = null
-                if (backdropSource == BackdropSource.Wallpaper) refreshFrozen()
-                if ((settingsValues["color_source"] ?: "content") == "wallpaper") applyCurrentTheme(animate = true)
+                onStaticWallpaperChanged()
+                if (settingsWallpaperOpen) refreshWallpaperPage()
             }
         }
         scope.launch {
@@ -739,7 +762,17 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
                 val previousUpdateUrl = settingsValues["update_url"]
                 val previousUpdateMirror = settingsValues["update_mirror"]
                 val previousBingBase = settingsValues["bing_base_url"]
+                val previousWallpaper = WALLPAPER_KEYS.map { settingsValues[it] }
                 settingsValues = values
+                WallpaperImage.configure(
+                    photo = AmbientSources.sourceOf(values) == AmbientSource.PHOTO,
+                    daily = values[AmbientSources.KEY_PHOTO_ROTATE] == "true",
+                )
+                if (settingsLoaded && previousWallpaper != WALLPAPER_KEYS.map { values[it] }) {
+                    publishBing(bingImages)
+                    onStaticWallpaperChanged()
+                    refreshWallpaperPage()
+                }
                 highContrastFocus = values["high_contrast_focus"] == "true"
                 deviceTier = when (values["device_tier"]) {
                     "low" -> DeviceTier.Low
@@ -1036,23 +1069,16 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
     private fun enterIdle(mode: String) {
         idleMode = mode
         userActionVersion++
-        startAmbientPlayback(mode == "ambient")
+        ambientSources.start(settingsValues, saver = mode == "saver", bing = bingImages)
     }
 
-    private fun startAmbientPlayback(video: Boolean) {
-        val clips = try {
-            AmbientPlaylist.load(appContext.assets)
-        } catch (_: Exception) {
-            emptyList()
-        }
-        if (clips.isEmpty()) return
-        val rotation = ambientResume.rotationFor(clips.map { it.id })
-        val selected = clips.filter { it.id in rotation }.ifEmpty { clips }
-        ambientController.setPlaylist(selected)
-        if (video) {
-            ambientController.start(ambientResume.resumePoint())
-        }
-    }
+    /** 屏保中左右键切换上一段 / 下一段（§13）；环境模式里任意键退出。 */
+    val ambientCanStep: Boolean
+        get() = idleMode == "saver" && ambientSources.canStep
+
+    fun ambientPrevious() = ambientSources.previous()
+
+    fun ambientNext() = ambientSources.next()
 
     fun attachAmbientSurface(view: android.view.SurfaceView?) {
         if (view == null) ambientController.detachSurface() else ambientController.attachSurface(view)
@@ -1063,6 +1089,7 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
     fun onHostStopped() {
         if (idleMode == null) return
         idleMode = null
+        ambientSources.stop()
         ambientState.clip?.let { clip -> ambientResume.saveOnLeave(clip.id, ambientState.positionMs) }
         ambientController.releaseDecoderForBackground()
         lastInteraction = System.currentTimeMillis()
@@ -1072,6 +1099,7 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
     fun exitIdle(): Boolean {
         if (idleMode == null) return false
         idleMode = null
+        ambientSources.stop()
         ambientState.clip?.let { clip -> ambientResume.saveOnLeave(clip.id, ambientState.positionMs) }
         ambientController.pause()
         lastInteraction = System.currentTimeMillis()
@@ -1415,6 +1443,157 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
         focusLater("settings:update")
     }
 
+    // ------------------------------------------------------------------ 壁纸（§07 来源表、§13 片源）
+
+    fun openWallpaperSettings() {
+        settingsWallpaperOpen = true
+        overlay = null
+        refreshWallpaperPage(focusAfter = true)
+    }
+
+    fun closeWallpaperSettings() {
+        settingsWallpaperOpen = false
+        wallpaperPage = wallpaperPage.copy(preview = null)
+        focusLater("settings:wallpaper")
+    }
+
+    /** 选来源；已选中的「必应每日一图」再按一次换一天的图，「信号源画面」换下一个信号源。 */
+    fun selectWallpaperSource(key: String) {
+        if (key == wallpaperPage.source) {
+            when (key) {
+                "bing" -> cycleBingPick()
+                "input" -> cycleAmbientInput()
+            }
+        }
+        if ((settingsValues[AmbientSources.KEY_SOURCE] ?: "aerial") != key) {
+            settings.set(AmbientSources.KEY_SOURCE, key)
+        }
+    }
+
+    fun setOwnLoop(one: Boolean) {
+        settings.set(AmbientSources.KEY_OWN_LOOP, if (one) "one" else "all")
+    }
+
+    fun togglePhotoRotate() {
+        val on = settingsValues[AmbientSources.KEY_PHOTO_ROTATE] == "true"
+        settings.set(AmbientSources.KEY_PHOTO_ROTATE, (!on).toString())
+    }
+
+    /** 关闭 → 10 秒 → 30 秒 → 60 秒 → 关闭。 */
+    fun cycleAmbientIdle() {
+        val current = settingsValues["ambient_idle_s"]?.toIntOrNull() ?: 0
+        val next = AMBIENT_IDLE_CHOICES.firstOrNull { it > current } ?: 0
+        settings.set("ambient_idle_s", next.toString())
+    }
+
+    private fun cycleBingPick() {
+        val options = listOf(AmbientSources.BING_LATEST) + bingImages.map { it.date }.distinct()
+        val current = settingsValues[AmbientSources.KEY_BING_PICK]?.takeIf { it in options } ?: AmbientSources.BING_LATEST
+        settings.set(AmbientSources.KEY_BING_PICK, options[(options.indexOf(current) + 1) % options.size])
+    }
+
+    private fun cycleAmbientInput() {
+        val inputs = AmbientSources.tvInputs(appContext)
+        if (inputs.size < 2) return
+        val current = AmbientSources.inputIdOf(appContext, settingsValues)
+        val index = inputs.indexOfFirst { it.id == current }
+        settings.set(AmbientSources.KEY_INPUT, inputs[(index + 1) % inputs.size].id)
+    }
+
+    /** 网页上传或选了一张壁纸照片（已是当前照片）：来源切到「照片」。 */
+    fun onWallpaperPhotoAdded() {
+        settings.set(AmbientSources.KEY_SOURCE, AmbientSource.PHOTO.wireName)
+        refreshWallpaperPage()
+    }
+
+    /** 网页上传了一段视频：作为环境模式与屏保的内容（来源「自己的视频」）。 */
+    fun onUserClipAdded() {
+        settings.set(AmbientSources.KEY_SOURCE, AmbientSource.OWN.wireName)
+        refreshWallpaperPage()
+    }
+
+    /** 网页删除了照片或视频、换了图标。 */
+    fun onDesktopContentChanged() {
+        refreshWallpaperPage()
+    }
+
+    fun refreshApps() {
+        appsRepo.refresh()
+    }
+
+    /** 重算「壁纸」行的值与「壁纸」页；预览图只在页面打开时解码。 */
+    private fun refreshWallpaperPage(focusAfter: Boolean = false) {
+        wallpaperPageJob?.cancel()
+        val values = settingsValues
+        val images = bingImages
+        val withPreview = settingsWallpaperOpen
+        wallpaperPageJob = scope.launch {
+            val next = withContext(Dispatchers.IO) { buildWallpaperPage(values, images, withPreview) }
+            wallpaperPage = next
+            if (focusAfter && settingsWallpaperOpen) focusLater(WallpaperTags.source(next.source))
+        }
+    }
+
+    private fun buildWallpaperPage(
+        values: Map<String, String>,
+        images: List<BingStoredImage>,
+        withPreview: Boolean,
+    ): WallpaperPageState {
+        val hasOwn = UserClips.files(appContext).isNotEmpty()
+        val hasPhotos = WallpaperImage.photos(appContext).isNotEmpty()
+        val bingDir = java.io.File(appContext.filesDir, AmbientSources.BING_DIR)
+        val pick = AmbientSources.pickBing(values, images)?.takeIf { java.io.File(bingDir, it.fileName).isFile }
+        val inputs = AmbientSources.tvInputs(appContext)
+        val inputId = AmbientSources.inputIdOf(appContext, values)
+        val inputName = inputs.firstOrNull { it.id == inputId }?.let { input ->
+            runCatching { input.loadLabel(appContext).toString() }.getOrNull()?.takeIf { it.isNotBlank() } ?: input.id
+        }
+        val stored = AmbientSources.sourceOf(values)
+        val effective = when (stored) {
+            AmbientSource.OWN -> if (hasOwn) stored else AmbientSource.AERIAL
+            AmbientSource.PHOTO -> if (hasPhotos) stored else AmbientSource.AERIAL
+            AmbientSource.BING -> if (pick != null) stored else AmbientSource.AERIAL
+            AmbientSource.INPUT -> if (inputName != null) stored else AmbientSource.AERIAL
+            else -> stored
+        }
+        val bingDate = values[AmbientSources.KEY_BING_PICK]
+            ?.takeIf { it != AmbientSources.BING_LATEST && it == pick?.date }
+            ?.let { formatBingDate(it) }
+        val preview = if (!withPreview) {
+            null
+        } else {
+            when (effective) {
+                AmbientSource.PHOTO -> WallpaperImage.photoOfToday(appContext)
+                    ?.let { WallpaperImage.decodeCropped(it, PREVIEW_W, PREVIEW_H) }
+                AmbientSource.BING -> pick?.let { WallpaperImage.decodeCropped(java.io.File(bingDir, it.fileName), PREVIEW_W, PREVIEW_H) }
+                AmbientSource.WALLPAPER -> WallpaperImage.builtIn(PREVIEW_W, PREVIEW_H)
+                else -> null
+            }?.asImageBitmap()
+        }
+        return WallpaperPageState(
+            source = effective.wireName,
+            hasOwn = hasOwn,
+            hasPhotos = hasPhotos,
+            hasBing = pick != null,
+            inputName = inputName,
+            ownLoopOne = values[AmbientSources.KEY_OWN_LOOP] == "one",
+            photoRotate = values[AmbientSources.KEY_PHOTO_ROTATE] == "true",
+            bingDate = bingDate,
+            bingCredit = pick?.copyright?.takeIf { it.isNotBlank() },
+            idleSeconds = values["ambient_idle_s"]?.toIntOrNull() ?: 0,
+            preview = preview,
+        )
+    }
+
+    /** 必应图的日期（20261221）按系统的中文月日格式显示。 */
+    private fun formatBingDate(date: String): String? = try {
+        val parsed = SimpleDateFormat("yyyyMMdd", Locale.ROOT).parse(date) ?: return null
+        val pattern = DateFormat.getBestDateTimePattern(Locale.SIMPLIFIED_CHINESE, "MMMd")
+        SimpleDateFormat(pattern, Locale.SIMPLIFIED_CHINESE).format(parsed)
+    } catch (_: Exception) {
+        null
+    }
+
     fun installUpdate() {
         // 兜底已把安装器拉起过（或停在等待确认）时，按同一个包重新打开系统安装器，
         // 不再重复下载与提交会话
@@ -1663,6 +1842,8 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
                 val ok = withContext(Dispatchers.IO) {
                     com.github.mytv.core.ambient.WallpaperImage.setPhoto(appContext, entry.file)
                 }
+                // 「设为壁纸」加入照片壁纸来源（§14 查看页）
+                if (ok) settings.set(AmbientSources.KEY_SOURCE, AmbientSource.PHOTO.wireName)
                 showToast(appContext.getString(if (ok) R.string.toast_wallpaper_set else R.string.toast_failed))
             }
             "viewer:save" -> scope.launch {
@@ -2064,7 +2245,7 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
         } else {
             apps.firstOrNull { it.tag == tag }
         } ?: return null
-        val key = "app:${app.packageName}:${app.versionCode}:${app.lastUpdateTime}"
+        val key = "app:${app.packageName}:${app.versionCode}:${app.lastUpdateTime}:${app.iconKey}"
         val existing = seedMemory[key]
         val result = existing ?: seedExtractor.seedFor(SourceKey(key)) { appIconPixels(app) }
             .also { seedMemory[key] = it }
@@ -2098,11 +2279,19 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
      */
     private suspend fun wallpaperSeed(): Int? {
         wallpaperSeed?.let { return it }
+        val bingFile = if (staticWallpaperIsBing()) {
+            bingImage?.first?.let { android.net.Uri.parse(it).path }?.let { java.io.File(it) }
+        } else {
+            null
+        }
         val (key, pixels) = withContext(Dispatchers.IO) {
-            val bitmap = com.github.mytv.core.ambient.WallpaperImage.load(appContext, 48, 48)
+            val bing = bingFile?.let { WallpaperImage.decodeCropped(it, 48, 48) }
+            val bitmap = bing ?: WallpaperImage.load(appContext, 48, 48)
             val pixels = IntArray(48 * 48)
             bitmap.getPixels(pixels, 0, 48, 0, 0, 48, 48)
-            com.github.mytv.core.ambient.WallpaperImage.sourceKey(appContext) to pixels
+            bing?.recycle()
+            val key = if (bing != null) "bing:${bingFile.name}" else WallpaperImage.sourceKey(appContext)
+            key to pixels
         }
         val result = seedExtractor.seedFor(SourceKey(key)) { pixels }
         return (result as? SeedResult.Seed)?.argb?.also { wallpaperSeed = it }
@@ -2111,19 +2300,49 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
     /** Hero 态的背景：精选的海报（没有海报时用壁纸），「此刻」卡用壁纸。 */
     private fun heroBackdrop(): BackdropSource? = when {
         hero != null -> hero?.entry?.posterArtUri?.let { BackdropSource.Artwork(it) } ?: BackdropSource.Wallpaper
-        // 用户设了壁纸照片（网页上传或查看页「设为壁纸」）时用照片，否则必应每日一图，再没有时内置图
-        momentHero != null -> if (wallpaperPhotoSet) {
-            BackdropSource.Wallpaper
-        } else {
-            bingImage?.let { BackdropSource.Artwork(it.first) } ?: BackdropSource.Wallpaper
-        }
+        // 「此刻」卡的背景是当前的静态壁纸（v4 §3.5）：来源是照片或内置壁纸时用 WallpaperImage，否则用必应图
+        momentHero != null -> staticBackdrop()
         else -> null
     }
 
+    private fun staticBackdrop(): BackdropSource =
+        bingImage?.takeIf { staticWallpaperIsBing() }?.let { BackdropSource.Artwork(it.first) }
+            ?: BackdropSource.Wallpaper
+
+    /** 上一次的静态壁纸背景；背景正显示它时，换壁纸后背景跟着换（例如在「壁纸」页里换来源）。 */
+    private var lastStaticBackdrop: BackdropSource = BackdropSource.Wallpaper
+
+    /**
+     * 静态壁纸是必应图：来源是「必应每日一图」，或来源是视频、信号源画面（它们的静态部分用必应图）。
+     * 来源是「照片」「内置壁纸」或还没有必应图时用 WallpaperImage。
+     */
+    private fun staticWallpaperIsBing(): Boolean = bingImage != null &&
+        AmbientSources.sourceOf(settingsValues).let { it != AmbientSource.PHOTO && it != AmbientSource.WALLPAPER }
+
+    /** 静态壁纸换了：「壁纸」取色、冻结模糊跟着换。 */
+    private fun onStaticWallpaperChanged() {
+        wallpaperSeed = null
+        val next = staticBackdrop()
+        val showingStatic = backdropSource == lastStaticBackdrop || backdropSource == BackdropSource.Wallpaper
+        lastStaticBackdrop = next
+        if (showingStatic && BackdropOverride.state.value == null && backdropSource != next) {
+            backdropSource = next
+            refreshFrozen()
+        } else if (backdropSource == BackdropSource.Wallpaper) {
+            refreshFrozen()
+        }
+        if ((settingsValues["color_source"] ?: "content") == "wallpaper") applyCurrentTheme(animate = true)
+    }
+
     private fun publishBing(images: List<BingStoredImage>) {
-        val image = images.firstOrNull() ?: return
-        val file = java.io.File(java.io.File(appContext.filesDir, "bing"), image.fileName)
-        if (file.exists()) bingImage = android.net.Uri.fromFile(file).toString() to image.copyright
+        bingImages = images
+        val image = AmbientSources.pickBing(settingsValues, images) ?: return
+        val file = java.io.File(java.io.File(appContext.filesDir, AmbientSources.BING_DIR), image.fileName)
+        if (!file.exists()) return
+        val next = android.net.Uri.fromFile(file).toString() to image.copyright
+        if (next == bingImage) return
+        bingImage = next
+        if (staticWallpaperIsBing()) onStaticWallpaperChanged()
     }
 
     /** 每天最多请求一次（BingDailyImage 自己限流）；失败时保留已下载的图。 */
@@ -2292,6 +2511,7 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
         menuRequest = null
         settingsHiddenExpanded = false
         settingsUpdateOpen = false
+        settingsWallpaperOpen = false
         persistSoon()
         val tag = lastStableTag
         scope.launch { prefsRepo.savePageFocus(newPage, tag) }
@@ -2314,6 +2534,7 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
         folderPickStage = "folders"
         settingsHiddenExpanded = false
         settingsUpdateOpen = false
+        settingsWallpaperOpen = false
         page = "home"
         heroIndex = 0
         homeRequestVersion++
@@ -2359,6 +2580,10 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
             closeUpdate()
             return
         }
+        if (page == "settings" && settingsWallpaperOpen) {
+            closeWallpaperSettings()
+            return
+        }
         if (page == "local_auth") {
             closeLocalAuth()
             return
@@ -2396,8 +2621,10 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
         menuRequest = null
         settingsHiddenExpanded = false
         settingsUpdateOpen = false
+        settingsWallpaperOpen = false
         page = "settings"
         focus.request("settings:hidden_apps")
+        refreshWallpaperPage()
         persistSoon()
     }
 
@@ -2974,6 +3201,8 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
                 updateState.available != null -> "update:install"
                 else -> "update:back"
             }
+        } else if (settingsWallpaperOpen) {
+            WallpaperTags.source(wallpaperPage.source)
         } else if (settingsHiddenExpanded) {
             hiddenAppEntries().firstOrNull()?.let { "hidden:${it.tag}" } ?: "settings:hidden_apps"
         } else {
@@ -3006,8 +3235,9 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
             "kids_lock" -> tag == "kids_lock:extend15"
             "settings" -> when {
                 settingsUpdateOpen && tag in setOf("update:install", "update:settings", "update:back") -> true
+                settingsWallpaperOpen -> tag.startsWith("wallpaper:")
                 tag == "settings" || tag == "settings:hidden_apps" || tag == "settings:update" ||
-                    tag == "settings:widget_auth" -> true
+                    tag == "settings:widget_auth" || tag == "settings:wallpaper" -> true
                 tag.startsWith("hidden:") -> settingsHiddenExpanded &&
                     hiddenAppEntries().any { "hidden:${it.tag}" == tag }
                 else -> false
@@ -3048,6 +3278,7 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
         val lunar = LunarCalendar.lunarFor(now)
         val nextLunar = if (lunar != null) LunarText.format(appContext, lunar) else ""
         if (lunarText != nextLunar) lunarText = nextLunar
+        WallpaperImage.onDayChanged()
         if (weatherUpdatedAt > 0L) {
             weatherVisible = weatherTempC != null &&
                 System.currentTimeMillis() - weatherUpdatedAt < WEATHER_VISIBLE_MS

@@ -10,6 +10,8 @@ data class AppEntry(
     val banner: Bitmap?,
     val versionCode: Long = 0,
     val lastUpdateTime: Long = 0,
+    /** Non-empty when a custom icon replaces the app's own; part of the seed cache key. */
+    val iconKey: String = "",
 ) {
     val tag: String
         get() = "app:$packageName/$className"

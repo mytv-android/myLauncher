@@ -42,6 +42,8 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -127,17 +129,27 @@ fun AmbientScreen(
             },
     ) {
         AmbientBackdrop(BackdropSource.None, Modifier.fillMaxSize())
+        // 视频不出声、铺满画面（§13）：按画面比例放大到盖住整个屏幕，多出的部分在屏幕外
         AndroidView(
             factory = { viewContext ->
                 AmbientSurfaceView(viewContext).apply {
                     importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_YES
                 }.also(onSurfaceView)
             },
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.coverAspect { state.videoAspect },
             update = onSurfaceView,
         )
         DisposableEffect(Unit) {
             onDispose { onSurfaceView(null) }
+        }
+        val inputId = state.inputId
+        if (inputId != null) {
+            AndroidView(
+                factory = { viewContext -> InputPreviewView(viewContext) },
+                modifier = Modifier.fillMaxSize(),
+                update = { view -> view.show(inputId) },
+                onRelease = { view -> view.release() },
+            )
         }
         val still = state.stillFrame
         if (still != null) {
@@ -149,7 +161,7 @@ fun AmbientScreen(
                     }
                 },
                 modifier = Modifier.fillMaxSize(),
-                update = { view -> view.setImageBitmap(still.asAndroidBitmap()) },
+                update = { view -> view.crossfadeTo(still.asAndroidBitmap()) },
             )
         }
 
@@ -196,11 +208,14 @@ fun AmbientScreen(
                 modifier = Modifier.testTag("ambient:date"),
                 style = ambientTextStyle(size = 20.sp, weight = 400),
             )
-            if (state.showInfo && state.clip != null) {
-                val place = state.clip.location.ifBlank { state.clip.license }
-                val info = listOf(state.clip.title, place)
-                    .filter { it.isNotBlank() }
-                    .joinToString(" · ")
+            val infoText = state.infoText
+            if (state.showInfo && (state.clip != null || !infoText.isNullOrBlank())) {
+                val info = infoText ?: state.clip?.let { clip ->
+                    val place = clip.location.ifBlank { clip.license }
+                    listOf(clip.title, place)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" · ")
+                }.orEmpty()
                 if (info.isNotBlank()) {
                     Spacer(Modifier.height(4.dp))
                     Text(
@@ -389,4 +404,99 @@ private fun DrawScope.drawThunder(width: Float, height: Float) {
 /** SurfaceView 的可访问性类名默认是 android.view.View，这里保留真实类名便于检查识别。 */
 private class AmbientSurfaceView(context: android.content.Context) : SurfaceView(context) {
     override fun getAccessibilityClassName(): CharSequence = "android.view.SurfaceView"
+}
+
+/** Fills the parent while keeping [aspect] (width / height); 0 means unknown and simply fills. */
+private fun Modifier.coverAspect(aspect: () -> Float): Modifier = layout { measurable, constraints ->
+    val width = constraints.maxWidth
+    val height = constraints.maxHeight
+    val ratio = aspect()
+    val (childWidth, childHeight) = when {
+        ratio <= 0f || width <= 0 || height <= 0 -> width to height
+        width.toFloat() / height > ratio -> width to (width / ratio).toInt()
+        else -> (height * ratio).toInt() to height
+    }
+    val placeable = measurable.measure(Constraints.fixed(childWidth, childHeight))
+    layout(width, height) { placeable.place((width - childWidth) / 2, (height - childHeight) / 2) }
+}
+
+/** Swaps the picture with a 1.2 s cross-fade (photo slideshow, fallback still arriving later). */
+private fun android.widget.ImageView.crossfadeTo(bitmap: android.graphics.Bitmap) {
+    if (tag === bitmap) return
+    val previous = (drawable as? android.graphics.drawable.BitmapDrawable)
+        ?: (drawable as? android.graphics.drawable.TransitionDrawable)?.let { it.getDrawable(it.numberOfLayers - 1) }
+    tag = bitmap
+    val next = android.graphics.drawable.BitmapDrawable(resources, bitmap)
+    if (previous == null) {
+        setImageDrawable(next)
+        return
+    }
+    val transition = android.graphics.drawable.TransitionDrawable(arrayOf(previous, next))
+    transition.isCrossFadeEnabled = true
+    setImageDrawable(transition)
+    transition.startTransition(1_200)
+}
+
+/**
+ * Live picture of one TV input (§14 HDMI live picture): a muted TvView tuned to the passthrough
+ * channel 0.8 s after attaching; on a weak signal or while tuning it retunes after 3 / 5 / 10 /
+ * 15 / 20 / 30 s.
+ */
+private class InputPreviewView(context: android.content.Context) : android.widget.FrameLayout(context) {
+    private val tvView = android.media.tv.TvView(context)
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var inputId: String? = null
+    private var attempt = 0
+    private val tuneRunnable = Runnable { tune() }
+
+    init {
+        addView(tvView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        tvView.setCallback(object : android.media.tv.TvView.TvInputCallback() {
+            override fun onVideoAvailable(inputId: String) {
+                attempt = 0
+            }
+
+            override fun onVideoUnavailable(inputId: String, reason: Int) {
+                if (reason == android.media.tv.TvInputManager.VIDEO_UNAVAILABLE_REASON_WEAK_SIGNAL ||
+                    reason == android.media.tv.TvInputManager.VIDEO_UNAVAILABLE_REASON_TUNING
+                ) {
+                    scheduleRetry()
+                }
+            }
+        })
+    }
+
+    fun show(id: String) {
+        if (id == inputId) return
+        inputId = id
+        attempt = 0
+        handler.removeCallbacks(tuneRunnable)
+        handler.postDelayed(tuneRunnable, FIRST_TUNE_DELAY_MS)
+    }
+
+    private fun tune() {
+        val id = inputId ?: return
+        runCatching {
+            tvView.setStreamVolume(0f)
+            tvView.tune(id, android.media.tv.TvContract.buildChannelUriForPassthroughInput(id))
+        }
+    }
+
+    private fun scheduleRetry() {
+        val delay = RETRY_DELAYS_MS.getOrNull(attempt) ?: return
+        attempt++
+        handler.removeCallbacks(tuneRunnable)
+        handler.postDelayed(tuneRunnable, delay)
+    }
+
+    fun release() {
+        handler.removeCallbacks(tuneRunnable)
+        inputId = null
+        runCatching { tvView.reset() }
+    }
+
+    private companion object {
+        const val FIRST_TUNE_DELAY_MS = 800L
+        val RETRY_DELAYS_MS = longArrayOf(3_000, 5_000, 10_000, 15_000, 20_000, 30_000)
+    }
 }

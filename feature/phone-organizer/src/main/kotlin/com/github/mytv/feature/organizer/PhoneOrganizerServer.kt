@@ -9,7 +9,10 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Build
 import android.util.Log
+import com.github.mytv.core.ambient.WallpaperImage
+import com.github.mytv.data.apps.CustomIcons
 import com.github.mytv.data.files.NameResolution
+import com.github.mytv.data.media.UserClips
 import com.github.mytv.data.files.PathGuard
 import com.github.mytv.data.files.PathResolution
 import com.github.mytv.data.files.ResumableUpload
@@ -81,8 +84,11 @@ class PhoneOrganizerServer(
         private const val MAX_PORT = 65535
         private const val MAX_WALLPAPER_BYTES = 20L * 1024 * 1024
         private const val MAX_ICON_BYTES = 5L * 1024 * 1024
+        private const val ICON_PX = 96
+        private const val THUMB_W = 320
+        private const val THUMB_H = 180
         private const val PUSH_DIR = "push"
-        private const val AMBIENT_DIR = "ambient/videos"
+        private const val AMBIENT_DIR = UserClips.DIR
     }
 
     val installManager = InstallManager(context)
@@ -504,6 +510,8 @@ class PhoneOrganizerServer(
     ): NanoHTTPD.Response = when {
         uri == "/api/apps" && method == NanoHTTPD.Method.GET -> HttpSupport.json(200, appsJson())
         uri == "/api/apps/label" && method == NanoHTTPD.Method.POST -> renameApp(session)
+        uri == "/api/apps/label" && method == NanoHTTPD.Method.DELETE -> resetAppLabel(session)
+        uri == "/api/apps/icon" && method == NanoHTTPD.Method.GET -> appIcon(session)
         uri == "/api/diag" && method == NanoHTTPD.Method.GET ->
             HttpSupport.fixed(200, HttpSupport.TEXT_MIME, redact(callbacks.diagnostics()))
         uri == "/api/fs/roots" && method == NanoHTTPD.Method.GET -> HttpSupport.json(200, rootsJson())
@@ -524,12 +532,19 @@ class PhoneOrganizerServer(
         uri == "/api/transfers" && method == NanoHTTPD.Method.GET -> HttpSupport.json(200, transfersJson())
         uri == "/api/install" && method == NanoHTTPD.Method.GET -> HttpSupport.json(200, installJson())
         uri == "/api/clips" && method == NanoHTTPD.Method.POST -> uploadClip(session, sessionId)
+        uri == "/api/clips" && method == NanoHTTPD.Method.GET -> clipsJson()
+        uri == "/api/clips" && method == NanoHTTPD.Method.DELETE -> deleteClip(session)
         uri == "/api/desktop" && method == NanoHTTPD.Method.GET -> desktopJson()
         uri == "/api/desktop/weather" && method == NanoHTTPD.Method.GET ->
             HttpSupport.json(200, JSONObject().put("city", OrganizerPrefs.weatherCity(context)))
         uri == "/api/desktop/weather" && method == NanoHTTPD.Method.POST -> setWeatherCity(session)
         uri == "/api/desktop/wallpaper" && method == NanoHTTPD.Method.POST -> uploadWallpaper(session)
+        uri == "/api/desktop/wallpapers" && method == NanoHTTPD.Method.GET -> wallpapersJson()
+        uri == "/api/desktop/wallpapers" && method == NanoHTTPD.Method.DELETE -> deleteWallpaper(session)
+        uri == "/api/desktop/wallpapers/thumb" && method == NanoHTTPD.Method.GET -> wallpaperThumb(session)
+        uri == "/api/desktop/wallpapers/choose" && method == NanoHTTPD.Method.POST -> chooseWallpaper(session)
         uri == "/api/desktop/icon" && method == NanoHTTPD.Method.POST -> uploadIcon(session)
+        uri == "/api/desktop/icon" && method == NanoHTTPD.Method.DELETE -> resetIcon(session)
         uri == "/api/desktop/widgets" && method == NanoHTTPD.Method.GET ->
             HttpSupport.json(200, JSONObject().put("command", context.getString(R.string.organizer_grant_command)))
         uri == "/api/session" && method == NanoHTTPD.Method.DELETE -> {
@@ -604,6 +619,7 @@ class PhoneOrganizerServer(
     private fun appsJson(): JSONArray {
         val seen = HashSet<String>()
         val out = ArrayList<Triple<String, String, String>>()
+        val defaults = HashMap<String, String>()
         val intents = listOf(
             Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER),
             Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
@@ -618,17 +634,64 @@ class PhoneOrganizerServer(
                 val activity = info.activityInfo ?: continue
                 val component = "${activity.packageName}/${activity.name}"
                 if (!seen.add(component)) continue
-                val label = OrganizerPrefs.appLabel(context, component)
-                    ?: activity.loadLabel(context.packageManager).toString()
+                val original = activity.loadLabel(context.packageManager).toString()
+                defaults[component] = original
+                val label = OrganizerPrefs.appLabel(context, component) ?: original
                 out += Triple(component, label, activity.packageName)
             }
         }
         out.sortBy { it.second.lowercase(Locale.ROOT) }
         val array = JSONArray()
         for ((component, label) in out) {
-            array.put(JSONObject().put("component", component).put("label", label))
+            val custom = CustomIcons.fileFor(context, component) != null
+            array.put(
+                JSONObject()
+                    .put("component", component)
+                    .put("label", label)
+                    .put("defaultLabel", defaults[component] ?: label)
+                    .put("customIcon", custom)
+                    .put("iconVersion", CustomIcons.versionOf(context, component)),
+            )
         }
         return array
+    }
+
+    /** 恢复应用自带的名称。 */
+    private fun resetAppLabel(session: NanoHTTPD.IHTTPSession): NanoHTTPD.Response {
+        val component = HttpSupport.queryParameter(session, "component") ?: ""
+        if (component.isEmpty() || "/" !in component) return HttpSupport.error(400, "bad component")
+        OrganizerPrefs.clearAppLabel(context, component)
+        return HttpSupport.json(200, JSONObject().put("component", component))
+    }
+
+    /** 网页列表里的应用图标：自定义图标原样返回，否则把应用自带图标画成 96×96 PNG。 */
+    private fun appIcon(session: NanoHTTPD.IHTTPSession): NanoHTTPD.Response {
+        val component = HttpSupport.queryParameter(session, "component") ?: ""
+        val name = android.content.ComponentName.unflattenFromString(component)
+            ?: return HttpSupport.error(400, "bad component")
+        val headers = mapOf("Cache-Control" to "private, max-age=86400")
+        CustomIcons.fileFor(context, component)?.let { file ->
+            val mime = when (file.extension.lowercase(Locale.ROOT)) {
+                "png" -> "image/png"
+                "webp" -> "image/webp"
+                "gif" -> "image/gif"
+                else -> "image/jpeg"
+            }
+            return HttpSupport.fixed(200, mime, file.readBytes(), headers)
+        }
+        val drawable = try {
+            // mutate()：不和桌面加载应用列表的线程共用资源缓存里的绘制状态
+            context.packageManager.getActivityIcon(name).mutate()
+        } catch (_: Exception) {
+            return HttpSupport.error(404, "not found")
+        }
+        val bitmap = android.graphics.Bitmap.createBitmap(ICON_PX, ICON_PX, android.graphics.Bitmap.Config.ARGB_8888)
+        drawable.setBounds(0, 0, ICON_PX, ICON_PX)
+        drawable.draw(android.graphics.Canvas(bitmap))
+        val out = java.io.ByteArrayOutputStream()
+        bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+        bitmap.recycle()
+        return HttpSupport.fixed(200, "image/png", out.toByteArray(), headers)
     }
 
     private fun renameApp(session: NanoHTTPD.IHTTPSession): NanoHTTPD.Response {
@@ -1121,7 +1184,10 @@ class PhoneOrganizerServer(
         val used = volume.totalBytes - volume.freeBytes
         UploadLimits.checkTotal(used, volume.freeBytes, declared).error?.let { return uploadLimitError(it) }
 
-        val rawName = session.headers["x-filename"]?.takeIf { it.isNotBlank() } ?: "video.mp4"
+        // 网页把文件名做 URL 编码（请求头只能放 ISO-8859-1）；只解码 %XX，不把 + 当空格
+        val rawName = session.headers["x-filename"]?.takeIf { it.isNotBlank() }
+            ?.let { android.net.Uri.decode(it) }
+            ?.takeIf { it.isNotBlank() } ?: "video.mp4"
         val safeName = when (val sanitized = pathGuard.sanitizeName(rawName, storage.fileSystemKindOf(dir))) {
             is NameResolution.Ok -> sanitized.name
             is NameResolution.Rejected -> return HttpSupport.error(400, "bad name")
@@ -1171,6 +1237,27 @@ class PhoneOrganizerServer(
         addTransfer(transfer)
         callbacks.onClipUploaded(finalFile)
         return HttpSupport.json(200, JSONObject().put("id", finalFile.name))
+    }
+
+    /** 屏保视频列表（最新的在前），带大小与时长。 */
+    private fun clipsJson(): NanoHTTPD.Response {
+        val items = JSONArray()
+        for (file in UserClips.files(context)) {
+            items.put(
+                JSONObject()
+                    .put("name", file.name)
+                    .put("size", file.length())
+                    .put("durationMs", UserClips.durationMs(context, file) ?: 0L),
+            )
+        }
+        return HttpSupport.json(200, JSONObject().put("items", items))
+    }
+
+    private fun deleteClip(session: NanoHTTPD.IHTTPSession): NanoHTTPD.Response {
+        val name = HttpSupport.queryParameter(session, "name") ?: ""
+        if (!UserClips.delete(context, name)) return HttpSupport.error(404, "not found")
+        callbacks.onDesktopContentChanged()
+        return HttpSupport.json(200, JSONObject().put("name", name))
     }
 
     // ------------------------------------------------------------------ tickets & download
@@ -1440,24 +1527,83 @@ class PhoneOrganizerServer(
     private fun uploadWallpaper(session: NanoHTTPD.IHTTPSession): NanoHTTPD.Response {
         val bytes = readBytes(session, MAX_WALLPAPER_BYTES)
         val extension = imageExtension(bytes) ?: return HttpSupport.error(415, "bad image")
-        val dir = File(context.filesDir, "wallpaper").apply { mkdirs() }
+        val dir = WallpaperImage.photoDirectory(context).apply { mkdirs() }
         val file = File(dir, "wallpaper-${System.currentTimeMillis()}.$extension")
-        file.writeBytes(bytes)
+        val temp = File(dir, ".${file.name}.tmp")
+        temp.writeBytes(bytes)
+        if (!temp.renameTo(file)) {
+            temp.delete()
+            return HttpSupport.error(500, "write failed")
+        }
+        // 新照片成为当前壁纸（只保留最近 20 张）
+        WallpaperImage.onPhotoAdded(context, file)
         callbacks.onWallpaperChanged(file)
         return HttpSupport.json(200, JSONObject().put("name", file.name))
     }
 
+    /** 壁纸照片列表（最新的在前）与当前用的一张。 */
+    private fun wallpapersJson(): NanoHTTPD.Response {
+        val current = WallpaperImage.photoOfToday(context)?.name
+        val items = JSONArray()
+        for (photo in WallpaperImage.photos(context)) {
+            items.put(
+                JSONObject()
+                    .put("name", photo.name)
+                    .put("size", photo.length())
+                    .put("modified", photo.lastModified())
+                    .put("current", photo.name == current),
+            )
+        }
+        return HttpSupport.json(200, JSONObject().put("items", items).put("current", current ?: JSONObject.NULL))
+    }
+
+    /** 照片缩略图：按 EXIF 旋转、居中裁成 16:9。 */
+    private fun wallpaperThumb(session: NanoHTTPD.IHTTPSession): NanoHTTPD.Response {
+        val name = HttpSupport.queryParameter(session, "name") ?: ""
+        val file = WallpaperImage.photoFile(context, name) ?: return HttpSupport.error(404, "not found")
+        val bitmap = WallpaperImage.decodeCropped(file, THUMB_W, THUMB_H) ?: return HttpSupport.error(415, "bad image")
+        val out = java.io.ByteArrayOutputStream()
+        bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, out)
+        bitmap.recycle()
+        return HttpSupport.fixed(200, "image/jpeg", out.toByteArray(), mapOf("Cache-Control" to "private, max-age=86400"))
+    }
+
+    private fun chooseWallpaper(session: NanoHTTPD.IHTTPSession): NanoHTTPD.Response {
+        val name = HttpSupport.readJson(session).optString("name")
+        val file = WallpaperImage.photoFile(context, name) ?: return HttpSupport.error(404, "not found")
+        if (!WallpaperImage.choosePhoto(context, name)) return HttpSupport.error(404, "not found")
+        callbacks.onWallpaperChanged(file)
+        return HttpSupport.json(200, JSONObject().put("name", name))
+    }
+
+    private fun deleteWallpaper(session: NanoHTTPD.IHTTPSession): NanoHTTPD.Response {
+        val name = HttpSupport.queryParameter(session, "name") ?: ""
+        if (!WallpaperImage.deletePhoto(context, name)) return HttpSupport.error(404, "not found")
+        callbacks.onDesktopContentChanged()
+        return HttpSupport.json(200, JSONObject().put("name", name))
+    }
+
     private fun uploadIcon(session: NanoHTTPD.IHTTPSession): NanoHTTPD.Response {
         val component = HttpSupport.queryParameter(session, "component") ?: ""
-        if (component.isEmpty() || "/" !in component) return HttpSupport.error(400, "bad component")
+        if (android.content.ComponentName.unflattenFromString(component) == null) {
+            return HttpSupport.error(400, "bad component")
+        }
         val bytes = readBytes(session, MAX_ICON_BYTES)
         val extension = imageExtension(bytes) ?: return HttpSupport.error(415, "bad image")
-        val dir = File(context.filesDir, "icons").apply { mkdirs() }
-        val safe = component.replace('/', '_').replace(':', '_')
-        val file = File(dir, "$safe.$extension")
-        file.writeBytes(bytes)
+        val file = CustomIcons.save(context, component, bytes, extension)
         callbacks.onIconChanged(component, file)
         return HttpSupport.json(200, JSONObject().put("name", file.name))
+    }
+
+    /** 恢复应用自带图标。 */
+    private fun resetIcon(session: NanoHTTPD.IHTTPSession): NanoHTTPD.Response {
+        val component = HttpSupport.queryParameter(session, "component") ?: ""
+        if (android.content.ComponentName.unflattenFromString(component) == null) {
+            return HttpSupport.error(400, "bad component")
+        }
+        CustomIcons.delete(context, component)
+        callbacks.onIconChanged(component, null)
+        return HttpSupport.json(200, JSONObject().put("component", component))
     }
 
     private fun readBytes(session: NanoHTTPD.IHTTPSession, maxBytes: Long): ByteArray {

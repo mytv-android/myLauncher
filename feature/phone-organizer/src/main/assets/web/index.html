@@ -81,24 +81,27 @@
     </section>
 
     <section id="view-desktop" class="view" hidden>
-      <div class="section-title">显示名称</div>
-      <div id="appList" class="list compact"></div>
-      <div class="section-title">壁纸照片</div>
-      <div class="card row-card">
-        <button id="wallpaperChoose" class="primary">选择文件</button>
-        <span id="wallpaperName" class="dim"></span>
-        <input id="wallpaperInput" type="file" accept="image/jpeg,image/png,image/webp" hidden>
-      </div>
-      <div class="section-title">屏保视频</div>
-      <div class="card row-card">
-        <button id="clipChoose" class="primary">选择文件</button>
-        <span id="clipName" class="dim"></span>
-        <input id="clipInput" type="file" accept="video/*" hidden>
-      </div>
-      <div class="section-title">天气城市</div>
-      <div class="card row-card">
-        <input id="city" class="text">
-        <button id="saveCity" class="primary">保存</button>
+      <div class="desk-grid">
+        <div class="desk-col">
+          <div class="section-title">应用</div>
+          <div id="appList" class="list"></div>
+        </div>
+        <div class="desk-col">
+          <div class="section-title">壁纸照片</div>
+          <div class="card"><div id="wallpaperGrid" class="thumb-grid"></div></div>
+          <input id="wallpaperInput" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden>
+          <div class="section-title with-action">
+            <span>屏保视频</span>
+            <button id="clipChoose" class="ghost small"><svg class="ico"><use href="/icons.svg#plus"></use></svg>添加</button>
+          </div>
+          <div id="clipList" class="list"></div>
+          <input id="clipInput" type="file" accept="video/*" multiple hidden>
+          <div class="section-title">天气城市</div>
+          <div class="card row-card">
+            <input id="city" class="text">
+            <button id="saveCity" class="primary">保存</button>
+          </div>
+        </div>
       </div>
     </section>
 
