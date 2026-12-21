@@ -232,13 +232,19 @@ private fun WeatherUnit(weather: AmbientWeather, tempText: String) {
     }
 }
 
+/**
+ * API 23 的 hwui 用 RenderScript 模糊文字阴影，半径超过 25px 时渲染线程直接崩溃
+ * （"Blur radius out of 0-25 pixel bound"），所以阴影半径不超过 [TEXT_SHADOW_RADIUS_PX]。
+ */
+private const val TEXT_SHADOW_RADIUS_PX = 24f
+
 private fun ambientTextStyle(size: androidx.compose.ui.unit.TextUnit, weight: Int, monospace: Boolean = false) =
     TextStyle(
         color = Color.White,
         fontSize = size,
         fontWeight = FontWeight(weight),
         fontFamily = if (monospace) FontFamily.Monospace else FontFamily.Default,
-        shadow = Shadow(Color(0x59000000), Offset(0f, 2f), 30f),
+        shadow = Shadow(Color(0x59000000), Offset(0f, 2f), TEXT_SHADOW_RADIUS_PX),
     )
 
 @Composable
