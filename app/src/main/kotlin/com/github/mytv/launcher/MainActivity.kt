@@ -106,7 +106,7 @@ class MainActivity : ComponentActivity() {
         splashScreen.setKeepOnScreenCondition { !settingsReady }
         super.onCreate(savedInstanceState)
         createdAt = SystemClock.elapsedRealtime()
-        model = LauncherModel(this)
+        model = LauncherModel(this, resumeSession = savedInstanceState != null)
         model.localNetworkRequester = { requestLocalNetworkAccess() }
         model.tvListingsRequester = { requestTvListings() }
         lifecycleScope.launch {

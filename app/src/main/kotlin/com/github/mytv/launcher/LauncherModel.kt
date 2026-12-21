@@ -215,7 +215,11 @@ data class LauncherSnapshot(
 private const val HERO_MAX = 5
 private const val HERO_AUTO_MS = 9_000L
 
-class LauncherModel(context: Context) {
+/**
+ * @param resumeSession 活动是从保存的状态重建的（进程在后台被回收、配置变化）。只有这时才恢复上次的页面与焦点；
+ * 全新启动（开机、强行停止后再启动）总是从主页开始。
+ */
+class LauncherModel(context: Context, private val resumeSession: Boolean = false) {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + AndroidUiDispatcher.CurrentThread)
     private val appsRepo = AppsRepository(appContext)
@@ -691,7 +695,7 @@ class LauncherModel(context: Context) {
             widgetsRepository.bindings.collect { widgetBindings = it }
         }
         scope.launch {
-            val (persistedPage, tag) = prefsRepo.readPageFocus()
+            val (persistedPage, tag) = if (resumeSession) prefsRepo.readPageFocus() else null to null
             if (!homeRequested && persistedPage != null && persistedPage in setOf("home", "apps", "widgets", "settings")) {
                 page = persistedPage
             }
