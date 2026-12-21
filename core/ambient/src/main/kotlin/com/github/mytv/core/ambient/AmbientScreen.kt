@@ -248,7 +248,7 @@ private fun WeatherUnit(weather: AmbientWeather, tempText: String) {
 }
 
 /**
- * API 23 的 hwui 用 RenderScript 模糊文字阴影，半径超过 25px 时渲染线程直接崩溃
+ * API 23 的 hwui 模糊文字阴影时只接受 0–25px 的半径，超过时渲染线程直接崩溃
  * （"Blur radius out of 0-25 pixel bound"），所以阴影半径不超过 [TEXT_SHADOW_RADIUS_PX]。
  */
 private const val TEXT_SHADOW_RADIUS_PX = 24f
