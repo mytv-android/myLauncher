@@ -128,7 +128,7 @@
     ui.loginCode.hidden = true
     ui.loginWait.hidden = false
     ui.loginMsg.textContent = ''
-    const headers = { 'X-Device': deviceLabel() }
+    const headers = { 'X-Device': encodeURIComponent(deviceLabel()) }
     if (credential.token) headers['X-Token'] = credential.token
     else headers['X-Code'] = credential.code
     try {
@@ -266,7 +266,7 @@
     }
     for (const file of files) {
       const row = document.createElement('div')
-      row.className = 'row' + (state.selected.has(file.name) ? ' sel' : '')
+      row.className = 'row file' + (state.selected.has(file.name) ? ' sel' : '')
       const pick = document.createElement('label')
       pick.className = 'pick'
       const check = document.createElement('input')

@@ -553,7 +553,7 @@ class PhoneOrganizerServer(
             else -> return HttpSupport.error(401, "credential required")
         }
         val source = session.remoteIpAddress ?: "unknown"
-        val device = session.headers["x-device"]?.takeIf { it.isNotBlank() }
+        val device = session.headers["x-device"]?.let(::decodeDeviceHeader)
             ?: deviceFromUserAgent(session.headers["user-agent"])
         return when (val result = pairing.request(kind, credential, source, device)) {
             is PairingRequestResult.Unauthorized -> HttpSupport.error(401, "invalid credential")
@@ -1707,6 +1707,20 @@ class PhoneOrganizerServer(
 
     private fun uniqueFile(dir: File, name: String): File =
         File(dir, uniqueName(dir, name))
+
+    /**
+     * The web page sends its device label percent-encoded, because header values are not
+     * UTF-8. A raw non-ASCII value from an older page decodes to U+FFFD; fall back to the
+     * User-Agent in that case.
+     */
+    private fun decodeDeviceHeader(raw: String): String? {
+        val decoded = try {
+            java.net.URLDecoder.decode(raw, "UTF-8")
+        } catch (_: IllegalArgumentException) {
+            return null
+        }
+        return decoded.trim().take(64).takeIf { it.isNotEmpty() && '\uFFFD' !in it }
+    }
 
     private fun deviceFromUserAgent(agent: String?): String {
         val ua = agent ?: return "Browser"

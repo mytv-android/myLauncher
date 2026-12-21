@@ -64,6 +64,7 @@ button:disabled{opacity:.4;cursor:default}
 .list.compact{background:transparent;gap:4px;border-radius:0}
 .row{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:12px;align-items:center;min-height:60px;
   padding:8px 10px 8px 14px;border-bottom:1px solid var(--surface-3)}
+.row.file{grid-template-columns:36px 36px minmax(0,1fr) auto}
 .row:last-child{border-bottom:0}
 .row .thumb{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;background:var(--surface-3)}
 .row .thumb.dir{background:var(--primary-container);color:var(--on-primary-container)}
