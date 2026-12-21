@@ -1995,7 +1995,8 @@ class LauncherModel(context: Context) {
 
     fun openMenu(app: AppEntry, folderId: String? = null) {
         menuRequest = MenuRequest(app, folderId)
-        overlayReturnTag = focus.current?.tag
+        // Inside an open folder the return target stays the folder tile (BACK closes the folder onto it).
+        if (folderId == null) overlayReturnTag = focus.current?.tag
         overlay = "menu"
         focus.request(if (folderId == null) "menu:move" else "menu:unfolder")
     }
@@ -2059,11 +2060,8 @@ class LauncherModel(context: Context) {
                 folderOpenId = null
                 restoreFocusOrFallback(overlayReturnTag)
             }
-            "menu" -> {
-                menuRequest = null
-                overlay = null
-                restoreFocusOrFallback(overlayReturnTag)
-            }
+            // BACK on a menu opened inside a folder returns to that folder
+            "menu" -> closeMenu()
             else -> {
                 overlay = null
                 restoreFocusOrFallback(overlayReturnTag)
@@ -2169,7 +2167,7 @@ class LauncherModel(context: Context) {
         menuRequest = null
         folderOpenId = null
         overlay = null
-        focusLater(defaultHomeFocus() ?: "nav:home")
+        focusLater(defaultFocusForPage() ?: "nav:home")
         persistSoon()
     }
 
@@ -2201,7 +2199,7 @@ class LauncherModel(context: Context) {
         } else {
             folderOpenId = null
             overlay = null
-            focusLater(defaultHomeFocus() ?: "nav:home")
+            focusLater(defaultFocusForPage() ?: "nav:home")
         }
         persistSoon()
     }

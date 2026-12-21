@@ -369,14 +369,20 @@ fun LauncherRoot(model: LauncherModel) {
             return
         }
         if (direction == FocusDirection.Down && tag != null) {
-            val targetPage = when (tag) {
+            // 搜索与右侧胶囊不对应页面：向下与当前页的 Tab 相同，进入本页内容
+            val pageTab = if (tag == "nav:search" || tag == "nav:ambient" || tag == "nav:settings") {
+                "nav:${model.page}"
+            } else {
+                tag
+            }
+            val targetPage = when (pageTab) {
                 "nav:home" -> "home"
                 "nav:apps" -> "apps"
                 "nav:widgets" -> "widgets"
                 else -> null
             }
             if (targetPage == model.page) {
-                val target = pageFirstFocus(tag)
+                val target = pageFirstFocus(pageTab)
                 if (target != null && target != tag) {
                     focus.request(target)
                     playNav(direction)
