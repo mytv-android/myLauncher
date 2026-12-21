@@ -81,11 +81,14 @@ open class DefaultOrganizerCallbacks(private val context: Context) : OrganizerCa
         } catch (_: Exception) {
             ""
         }
+        val frames = frameTimesMs()
+        fun percentile(value: Double?): String =
+            value?.let { String.format(java.util.Locale.ROOT, "%.1fms", it) } ?: "-"
         return buildString {
             appendLine("myLauncher diagnostics")
-            appendLine("P50: 0ms")
-            appendLine("P90: 0ms")
-            appendLine("P99: 0ms")
+            appendLine("P50: ${percentile(frames?.get(0))}")
+            appendLine("P90: ${percentile(frames?.get(1))}")
+            appendLine("P99: ${percentile(frames?.get(2))}")
             appendLine("manufacturer: ${Build.MANUFACTURER}")
             appendLine("model: ${Build.MODEL}")
             appendLine("device: ${Build.DEVICE}")
@@ -94,6 +97,9 @@ open class DefaultOrganizerCallbacks(private val context: Context) : OrganizerCa
             appendLine("version: $version")
         }
     }
+
+    /** Frame time P50 / P90 / P99 in milliseconds, or null when no frames were measured. */
+    protected open fun frameTimesMs(): List<Double>? = null
 
     override fun restrictedMode(): Boolean = false
 

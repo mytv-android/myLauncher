@@ -150,6 +150,7 @@ class MainActivity : ComponentActivity() {
                 } catch (_: Throwable) {
                     return@OnFrameMetricsAvailableListener
                 }
+                FrameStats.record(duration)
                 if (frameCount < frameDurations.size) frameDurations[frameCount++] = duration
                 val now = SystemClock.elapsedRealtime()
                 if (frameWindowStart == 0L) frameWindowStart = now
