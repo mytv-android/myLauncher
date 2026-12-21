@@ -176,7 +176,9 @@ class ResumableUpload(
             }
 
             var written = actual
-            var toRead = remaining
+            // A declared body is one chunk of the file: read exactly that much. Reading up
+            // to the file's remaining size would block on a keep-alive socket until it times out.
+            var toRead = if (contentLength >= 0) contentLength else remaining
             val out = try {
                 FileOutputStream(session.part, true)
             } catch (e: IOException) {

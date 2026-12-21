@@ -70,6 +70,27 @@ class ResumableUploadTest {
     }
 
     @Test
+    fun declaredChunkReadsOnlyItsOwnBytesFromAnOpenStream() {
+        val dir = temp.newFolder("chunked")
+        val data = ByteArray(10) { it.toByte() }
+        val upload = ResumableUpload(FakeStorage())
+        val begin = upload.begin(dir, "chunked.bin", data.size.toLong()) as UploadBeginResult.Created
+
+        // A socket does not end after one request body; the next bytes belong to later requests.
+        val socket = java.io.ByteArrayInputStream(data)
+        val first = upload.append(begin.id, 0, socket, 4)
+        assertTrue(first is UploadAppendResult.Written)
+        assertEquals(4L, (first as UploadAppendResult.Written).offset)
+        assertFalse(first.complete)
+        assertEquals(6, socket.available())
+
+        val second = upload.append(begin.id, 4, socket, 6)
+        assertTrue(second is UploadAppendResult.Written)
+        assertTrue((second as UploadAppendResult.Written).complete)
+        assertArrayEquals(data, File(dir, "chunked.bin").readBytes())
+    }
+
+    @Test
     fun completionRenamesAtomicallyAndSetsModificationTime() {
         val dir = temp.newFolder("complete")
         val modified = 1_700_000_000_000L
