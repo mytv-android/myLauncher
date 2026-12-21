@@ -12,6 +12,7 @@ import android.os.Process
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -47,22 +48,30 @@ class AppsRepository(private val context: Context) {
         ) = refresh()
     }
 
+    /**
+     * 刷新请求合并后逐个执行：安装回调、改名、换图标与回到前台常在同一刻触发，
+     * 并行加载会在多个线程上同时绘制同一个矢量图标（API 23 上会损坏 Skia 路径而崩溃）。
+     */
+    private val refreshRequests = Channel<Unit>(Channel.CONFLATED)
+
     init {
         launcherApps.registerCallback(callback)
         organizerPrefs.registerOnSharedPreferenceChangeListener(labelListener)
+        scope.launch {
+            for (request in refreshRequests) {
+                try {
+                    _apps.value = load()
+                } catch (_: Exception) {
+                } finally {
+                    _loaded.value = true
+                }
+            }
+        }
         refresh()
     }
 
     fun refresh() {
-        scope.launch {
-            try {
-                val loadedApps = load()
-                _apps.value = loadedApps
-            } catch (_: Exception) {
-            } finally {
-                _loaded.value = true
-            }
-        }
+        refreshRequests.trySend(Unit)
     }
 
     private fun load(): List<AppEntry> {
@@ -152,7 +161,9 @@ private fun Drawable.toBitmap(width: Int, height: Int): Bitmap {
     }
     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
-    setBounds(0, 0, width, height)
-    draw(canvas)
+    // mutate() 让绘制不碰资源缓存里共享的状态，别的线程同时绘制同一图标也不互相干扰
+    val own = mutate()
+    own.setBounds(0, 0, width, height)
+    own.draw(canvas)
     return bitmap
 }
