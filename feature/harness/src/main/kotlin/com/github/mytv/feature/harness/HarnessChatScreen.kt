@@ -156,7 +156,13 @@ private fun MessageBubble(message: HarnessUiMessage) {
             modifier = Modifier.fillMaxWidth(0.84f).clip(RoundedCornerShape(18.dp))
                 .background(if (user) androidx.compose.ui.graphics.Color(0xFF314260) else HarnessField).padding(12.dp),
         ) {
-            if (message.text.isNotEmpty()) Text(message.text, color = HarnessInk, fontSize = 14.sp, lineHeight = 21.sp)
+            if (message.text.isNotEmpty()) {
+                if (user) {
+                    Text(message.text, color = HarnessInk, fontSize = 14.sp, lineHeight = 21.sp)
+                } else {
+                    HarnessMarkdownView(message.text)
+                }
+            }
             if (message.reasoning.isNotEmpty()) {
                 Text(stringResource(R.string.harness_reasoning_summary), color = HarnessMuted, fontSize = 11.sp,
                     modifier = Modifier.padding(top = if (message.text.isEmpty()) 0.dp else 8.dp))

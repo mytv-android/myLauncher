@@ -649,6 +649,173 @@
     };
   }
 
+  function appendInlineMd(parent, text, depth) {
+    if (!text) return;
+    if (depth > 8) { parent.appendChild(document.createTextNode(text)); return; }
+    var i = 0;
+    var plain = '';
+    function flush() {
+      if (plain) { parent.appendChild(document.createTextNode(plain)); plain = ''; }
+    }
+    while (i < text.length) {
+      var ch = text.charAt(i);
+      if (ch === '\\' && i + 1 < text.length) { plain += text.charAt(i + 1); i += 2; continue; }
+      if (ch === '`') {
+        var codeEnd = text.indexOf('`', i + 1);
+        if (codeEnd > i) {
+          flush();
+          parent.appendChild(h('code', { class: 'mh-md-code-inline', text: text.slice(i + 1, codeEnd) }));
+          i = codeEnd + 1;
+          continue;
+        }
+      }
+      if ((ch === '*' || ch === '_') && text.charAt(i + 1) === ch) {
+        var marker = ch + ch;
+        var strongEnd = text.indexOf(marker, i + 2);
+        if (strongEnd > i + 1) {
+          flush();
+          var strong = document.createElement('strong');
+          appendInlineMd(strong, text.slice(i + 2, strongEnd), depth + 1);
+          parent.appendChild(strong);
+          i = strongEnd + 2;
+          continue;
+        }
+      }
+      if (ch === '*' || ch === '_') {
+        var emEnd = text.indexOf(ch, i + 1);
+        if (emEnd > i + 1 && !/\s/.test(text.charAt(i + 1))) {
+          flush();
+          var em = document.createElement('em');
+          appendInlineMd(em, text.slice(i + 1, emEnd), depth + 1);
+          parent.appendChild(em);
+          i = emEnd + 1;
+          continue;
+        }
+      }
+      if (ch === '~' && text.charAt(i + 1) === '~') {
+        var delEnd = text.indexOf('~~', i + 2);
+        if (delEnd > i + 1) {
+          flush();
+          var del = document.createElement('del');
+          appendInlineMd(del, text.slice(i + 2, delEnd), depth + 1);
+          parent.appendChild(del);
+          i = delEnd + 2;
+          continue;
+        }
+      }
+      if (ch === '[') {
+        var labelEnd = text.indexOf('](', i + 1);
+        if (labelEnd > i) {
+          var urlEnd = text.indexOf(')', labelEnd + 2);
+          if (urlEnd > labelEnd + 1) {
+            var label = text.slice(i + 1, labelEnd);
+            var url = text.slice(labelEnd + 2, urlEnd);
+            flush();
+            if (/^https?:\/\//i.test(url)) {
+              var link = h('a', { href: url, target: '_blank', rel: 'noopener noreferrer', class: 'mh-md-link' });
+              appendInlineMd(link, label || url, depth + 1);
+              parent.appendChild(link);
+            } else {
+              var linkText = h('span', { class: 'mh-md-link' });
+              appendInlineMd(linkText, label || url, depth + 1);
+              parent.appendChild(linkText);
+            }
+            if (url && url !== label) parent.appendChild(document.createTextNode(' (' + url + ')'));
+            i = urlEnd + 1;
+            continue;
+          }
+        }
+      }
+      plain += ch;
+      i++;
+    }
+    flush();
+  }
+
+  function renderMarkdown(value) {
+    var lines = String(value == null ? '' : value).replace(/\r\n?/g, '\n').split('\n');
+    var root = h('div', { class: 'mh-md' });
+    var paragraph = [];
+    var i = 0;
+    function flushParagraph() {
+      if (!paragraph.length) return;
+      var p = h('div', { class: 'mh-md-p' });
+      for (var pIdx = 0; pIdx < paragraph.length; pIdx++) {
+        if (pIdx) p.appendChild(document.createElement('br'));
+        appendInlineMd(p, paragraph[pIdx], 0);
+      }
+      root.appendChild(p);
+      paragraph = [];
+    }
+    while (i < lines.length) {
+      var line = lines[i];
+      var trimmed = line.trim();
+      if (!trimmed) { flushParagraph(); i++; continue; }
+      var fenceMatch = /^\s*(```+|~~~+)\s*([^\s`]*)/.exec(line);
+      if (fenceMatch) {
+        flushParagraph();
+        var fenceMarker = fenceMatch[1].slice(0, 3);
+        var codeLines = [];
+        i++;
+        while (i < lines.length && lines[i].trim().indexOf(fenceMarker) !== 0) { codeLines.push(lines[i]); i++; }
+        if (i < lines.length) i++;
+        if (fenceMatch[2]) root.appendChild(h('div', { class: 'mh-md-lang', text: fenceMatch[2] }));
+        var pre = h('pre', { class: 'mh-md-pre' });
+        pre.appendChild(h('code', { text: codeLines.join('\n') }));
+        root.appendChild(pre);
+        continue;
+      }
+      var headingMatch = /^(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line);
+      if (headingMatch) {
+        flushParagraph();
+        var heading = h('div', { class: 'mh-md-h mh-md-h' + Math.min(headingMatch[1].length, 4) });
+        appendInlineMd(heading, headingMatch[2], 0);
+        root.appendChild(heading);
+        i++;
+        continue;
+      }
+      if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) {
+        flushParagraph();
+        root.appendChild(h('hr', { class: 'mh-md-hr' }));
+        i++;
+        continue;
+      }
+      if (/^\s*>/.test(line)) {
+        flushParagraph();
+        var quote = h('div', { class: 'mh-md-quote' });
+        var quoteIdx = 0;
+        while (i < lines.length && /^\s*>/.test(lines[i])) {
+          if (quoteIdx) quote.appendChild(document.createElement('br'));
+          appendInlineMd(quote, lines[i].replace(/^\s*>\s?/, ''), 0);
+          quoteIdx++;
+          i++;
+        }
+        root.appendChild(quote);
+        continue;
+      }
+      var listMatch = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(line);
+      if (listMatch) {
+        flushParagraph();
+        var indent = listMatch[1].replace(/\t/g, '  ').length;
+        var marker = (listMatch[2] === '-' || listMatch[2] === '*' || listMatch[2] === '+')
+          ? (indent >= 2 ? '\u25E6' : '\u2022') : listMatch[2];
+        var item = h('div', { class: 'mh-md-li' });
+        item.style.paddingLeft = (Math.min(4, Math.floor(indent / 2)) * 14) + 'px';
+        item.appendChild(h('span', { class: 'mh-md-li-mark', text: marker }));
+        var itemText = h('span', { class: 'mh-md-li-text' });
+        appendInlineMd(itemText, listMatch[3], 0);
+        item.appendChild(itemText);
+        root.appendChild(item);
+        i++;
+        continue;
+      }
+      paragraph.push(trimmed);
+      i++;
+    }
+    flushParagraph();
+    return root;
+  }
+
   function mount(options) {
     var opts = options || {};
     var root = opts.root;
@@ -1670,7 +1837,7 @@
         );
       }
       var bodyChildren = [];
-      if (message.text) bodyChildren.push(document.createTextNode(message.text));
+      if (message.text) bodyChildren.push(renderMarkdown(message.text));
       if (message.reasoning) {
         bodyChildren.push(h('details', { class: 'mh-reasoning' },
           h('summary', { text: '推理摘要' }),
