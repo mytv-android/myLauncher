@@ -105,6 +105,8 @@ class MainActivity : ComponentActivity() {
         var settingsReady = false
         splashScreen.setKeepOnScreenCondition { !settingsReady }
         super.onCreate(savedInstanceState)
+        LauncherAppLog.init(this)
+        LauncherAppLog.i("App", "MainActivity created resumeSession=${savedInstanceState != null}")
         createdAt = SystemClock.elapsedRealtime()
         model = LauncherModel(this, resumeSession = savedInstanceState != null)
         model.localNetworkRequester = { requestLocalNetworkAccess() }

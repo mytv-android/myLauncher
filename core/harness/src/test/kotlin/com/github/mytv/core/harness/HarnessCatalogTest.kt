@@ -29,6 +29,19 @@ class HarnessCatalogTest {
     }
 
     @Test
+    fun `log tools are diagnostics read tools`() {
+        listOf("logs.app", "logs.logcat").forEach { name ->
+            val tool = HarnessCatalog.tool(name)!!
+            assertEquals(ToolPermission.R1, tool.permission)
+            assertTrue(HarnessAgent.DIAGNOSTICS in tool.agents)
+            assertTrue(tool.parallelSafe)
+        }
+        val skill = HarnessCatalog.skill("diagnose.logs")!!
+        assertEquals(listOf("logs.app", "logs.logcat"), skill.requiredTools)
+        assertTrue(HarnessCatalog.agent(HarnessAgent.DIAGNOSTICS).toolNames.contains("logs.logcat"))
+    }
+
+    @Test
     fun `unknown enum ids use safe defaults`() {
         assertEquals(HarnessAgent.GENERAL, HarnessAgent.fromId("unknown"))
         assertEquals(ReasoningLevel.DEFAULT, ReasoningLevel.fromId(null))

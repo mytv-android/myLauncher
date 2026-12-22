@@ -1393,7 +1393,9 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
     internal fun harnessWriteSetting(key: String, value: String): String {
         settings.set(key, value)
         if (key == "ambient_quality") applyAmbientQuality(value)
-        return settings.values.value[key] ?: ""
+        val readBack = settings.values.value[key] ?: ""
+        LauncherAppLog.i("Settings", "write $key = $value readBack = $readBack")
+        return readBack
     }
 
     private fun applyAmbientQuality(value: String) {
@@ -1838,6 +1840,7 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
         viewerItems = emptyList()
         viewerBatch = null
         playerEntry = entry
+        LauncherAppLog.i("Player", "open name=${entry.file.name.take(120)} mime=${entry.mime}")
         scope.launch {
             val id = entry.transferId?.let { "transfer:$it" } ?: entry.file.name
             harness.history.record("content_opened", id, entry.file.name, appContext.packageName)
@@ -2608,6 +2611,7 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
             return
         }
         if (!isRemotePage(newPage)) closeOrganizer()
+        LauncherAppLog.d("Nav", "page=$page->$newPage")
         homeReset = false
         page = newPage
         overlay = null

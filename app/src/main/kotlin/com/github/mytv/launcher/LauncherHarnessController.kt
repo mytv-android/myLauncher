@@ -60,6 +60,7 @@ class LauncherHarnessController(
         private set
 
     init {
+        LauncherAppLog.init(appContext)
         state = state.copy(
             readGrants = readGrants(),
             historyCollection = history.collectionEnabled,
@@ -73,6 +74,7 @@ class LauncherHarnessController(
                 ?.let { id -> endpoints.firstOrNull { it.id == id } }
                 ?: endpoints.firstOrNull()
             state = state.copy(endpoints = endpoints, draft = selected ?: state.draft)
+            LauncherAppLog.i("Harness", "ready endpoints=${endpoints.size} logGrants=${readGrants().filterValues { it }.keys.joinToString(",")}")
             refreshConversations()
             preferences.getString("conversation_id", null)?.let { openConversation(it, navigate = false) }
         }
@@ -261,6 +263,7 @@ class LauncherHarnessController(
         }
         if (active != null) throw IllegalStateException("RUN_ALREADY_ACTIVE")
         preferences.edit().putString("conversation_id", conversation.id).apply()
+        LauncherAppLog.i("Harness", "run.start agent=${agent?.id ?: "auto"} model=${endpoint.model} dialect=${endpoint.dialect.id} conversation=${conversation.id.take(8)}")
         val run = engine.start(endpoint, conversation.id, text, agent, turns(conversation.id))
         preferences.edit().putString("run_id", run.runId).apply()
         state = state.copy(prompt = "", selectedAgent = agent)
@@ -277,6 +280,7 @@ class LauncherHarnessController(
 
     fun decide(callId: String, allow: Boolean, remember: Boolean, runId: String? = null) {
         val id = runId ?: state.run?.runId ?: return
+        LauncherAppLog.i("Harness", "tool.decision allow=$allow remember=$remember call=${callId.take(24)}")
         engine.decide(id, callId, allow, remember)
         state = state.copy(readGrants = readGrants())
     }
@@ -285,8 +289,25 @@ class LauncherHarnessController(
         runObservation?.cancel()
         state = state.copy(run = run.snapshot.value)
         runObservation = scope.launch {
+            var lastPhase: RunPhase? = null
+            var lastTools = 0
             run.snapshot.collect { snapshot ->
                 state = state.copy(run = snapshot, readGrants = readGrants())
+                if (snapshot.phase != lastPhase) {
+                    lastPhase = snapshot.phase
+                    if (snapshot.phase in TERMINAL_PHASES) {
+                        LauncherAppLog.i("Harness", "run.${snapshot.phase.name.lowercase()} agent=${snapshot.agent.id} code=${snapshot.errorCode.orEmpty()} message=${snapshot.errorMessage.orEmpty().take(160)}")
+                    } else if (snapshot.phase == RunPhase.AWAITING_TOOL_APPROVAL) {
+                        LauncherAppLog.i("Harness", "tool.approval tool=${snapshot.pending?.toolName ?: ""} target=${snapshot.pending?.target.orEmpty().take(80)}")
+                    }
+                }
+                if (snapshot.tools.size != lastTools) {
+                    val latest = snapshot.tools.lastOrNull()
+                    lastTools = snapshot.tools.size
+                    if (latest != null && latest.state in setOf("completed", "failed", "denied")) {
+                        LauncherAppLog.i("Harness", "tool.${latest.state} name=${latest.name}")
+                    }
+                }
                 if (snapshot.phase in TERMINAL_PHASES) refreshConversations()
             }
         }
@@ -431,6 +452,7 @@ class LauncherHarnessController(
                 val saved = withContext(Dispatchers.IO) { repository.saveEndpoint(draft, secretDraft.takeIf { state.secretEdited }) }
                 secretDraft = ""
                 preferences.edit().putString("endpoint_id", saved.id).apply()
+                LauncherAppLog.i("Harness", "endpoint.save model=${saved.model} dialect=${saved.dialect.id} hasSecret=${saved.hasSecret}")
                 state = state.copy(draft = saved, secretEdited = false, endpointStatus = "")
                 restoreFocus("endpoint:save")
             } catch (error: Exception) {
@@ -488,10 +510,13 @@ class LauncherHarnessController(
             withTimeout(45_000L) {
                 transport.stream(request, endpoint.dialect, setOfNotNull(secret)) { }
             }
+            LauncherAppLog.i("Harness", "endpoint.test ok model=${endpoint.model} dialect=${endpoint.dialect.id}")
             appContext.getString(R.string.harness_connected)
         } catch (error: Exception) {
             val message = error.message ?: error.javaClass.simpleName
-            if (!secret.isNullOrBlank()) message.replace(secret, "[redacted]") else message
+            val clean = if (!secret.isNullOrBlank()) message.replace(secret, "[redacted]") else message
+            LauncherAppLog.w("Harness", "endpoint.test failed model=${endpoint.model} dialect=${endpoint.dialect.id} error=${clean.take(200)}")
+            clean
         }.take(500)
     }
 
@@ -575,7 +600,7 @@ class LauncherHarnessController(
     private fun title(text: String): String = text.lineSequence().firstOrNull().orEmpty().take(60)
 
     companion object {
-        val READ_CATEGORIES = setOf("history", "playback", "apps", "media")
+        val READ_CATEGORIES = setOf("history", "playback", "apps", "media", "logs")
         private val ACTIVE_PHASES = setOf(RunPhase.ROUTING, RunPhase.STREAMING, RunPhase.AWAITING_TOOL_APPROVAL, RunPhase.EXECUTING_TOOLS)
         private val TERMINAL_PHASES = setOf(RunPhase.COMPLETED, RunPhase.FAILED, RunPhase.CANCELLED, RunPhase.BUDGET_EXHAUSTED)
     }

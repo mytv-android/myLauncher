@@ -44,6 +44,7 @@ class HarnessAmbientPlaybackEvents(
                 for (command in commands) {
                     when (command) {
                         is Command.Start -> {
+                            LauncherAppLog.i("Ambient", "play clip=${command.clip.id.take(80)} quality=${command.quality.name}")
                             val sourceUrl = command.clip.urlFor(command.quality).takeIf { it.startsWith("http://") || it.startsWith("https://") }
                             sessionId = runCatching {
                                 recorder.startSession(owner, command.clip.id, command.clip.title.ifBlank { command.clip.id },
@@ -55,10 +56,17 @@ class HarnessAmbientPlaybackEvents(
                                 history?.record("playback_started", mediaId, title, "myLauncher", command.clip.durationMs)
                             }
                         }
-                        is Command.Event -> sessionId?.let { id ->
-                            val details = JObject().apply { command.details.forEach { (key, value) -> put(key, value) } }
-                            runCatching {
-                                recorder.record(id, command.type, command.code, command.positionMs, command.durationMs, details)
+                        is Command.Event -> {
+                            if (command.type.contains("error") || command.code.contains("error")) {
+                                LauncherAppLog.w("Ambient", "${command.type} code=${command.code} pos=${command.positionMs} dur=${command.durationMs}")
+                            } else {
+                                LauncherAppLog.d("Ambient", "${command.type} code=${command.code} pos=${command.positionMs}")
+                            }
+                            sessionId?.let { id ->
+                                val details = JObject().apply { command.details.forEach { (key, value) -> put(key, value) } }
+                                runCatching {
+                                    recorder.record(id, command.type, command.code, command.positionMs, command.durationMs, details)
+                                }
                             }
                         }
                         is Command.Finish -> {

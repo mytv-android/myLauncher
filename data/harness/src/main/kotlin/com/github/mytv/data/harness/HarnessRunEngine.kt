@@ -175,7 +175,7 @@ class HarnessRun(
         val routeEndpoint = endpoint.copy(reasoning = if (endpoint.reasoningMapping == "auto") ReasoningLevel.DEFAULT else ReasoningLevel.LOW)
         val instruction = "Select exactly one agent for the user goal: general, diagnostics, settings, history, discovery. Use agent.select. Do not call business tools."
         val result = try {
-            performRound(routeEndpoint, listOf(HarnessTurn.User(userText)), routeTools, instruction)
+            performRound(routeEndpoint, listOf(HarnessTurn.User(userText)), routeTools, instruction, display = false)
         } catch (_: Exception) {
             null
         }
@@ -234,11 +234,14 @@ class HarnessRun(
         turns: List<HarnessTurn>,
         tools: List<com.github.mytv.core.harness.ToolDefinition>,
         system: String,
+        display: Boolean = true,
     ): RoundResult {
-        update { it.copy(phase = RunPhase.STREAMING, pending = null) }
-        val messageId = "assistant-${UUID.randomUUID()}"
-        currentMessageId = messageId
-        addMessage(HarnessUiMessage(messageId, "assistant"))
+        var messageId = ""
+        if (display) {
+            update { it.copy(phase = RunPhase.STREAMING, pending = null) }
+            messageId = "assistant-${UUID.randomUUID()}"
+            addMessage(HarnessUiMessage(messageId, "assistant"))
+        }
         val text = StringBuilder()
         val aggregator = ToolCallAggregator()
         nativeEnvelope = null
@@ -254,24 +257,32 @@ class HarnessRun(
                         is ProviderEvent.TextDelta -> {
                             semanticOutput = true
                             text.append(event.text)
-                            appendToMessage(messageId, event.text, reasoning = false)
-                            emit(HarnessEventType.TEXT_DELTA, JObject().put("text", event.text).put("itemId", event.itemId))
+                            if (display) {
+                                appendToMessage(messageId, event.text, reasoning = false)
+                                emit(HarnessEventType.TEXT_DELTA, JObject().put("text", event.text).put("itemId", event.itemId))
+                            }
                         }
                         is ProviderEvent.ReasoningDelta -> {
                             semanticOutput = true
-                            appendToMessage(messageId, event.text, reasoning = true)
-                            emit(HarnessEventType.REASONING_DELTA, JObject().put("text", event.text))
+                            if (display) {
+                                appendToMessage(messageId, event.text, reasoning = true)
+                                emit(HarnessEventType.REASONING_DELTA, JObject().put("text", event.text))
+                            }
                         }
                         is ProviderEvent.ToolCallStarted -> {
                             semanticOutput = true
                             aggregator.apply(event)
-                            updateTool(HarnessToolUi(event.callId, event.name, "preparing"))
-                            emit(HarnessEventType.TOOL_CALL_STARTED, JObject().put("callId", event.callId).put("name", event.name))
+                            if (display) {
+                                updateTool(HarnessToolUi(event.callId, event.name, "preparing"))
+                                emit(HarnessEventType.TOOL_CALL_STARTED, JObject().put("callId", event.callId).put("name", event.name))
+                            }
                         }
                         is ProviderEvent.ToolCallDelta -> {
                             aggregator.apply(event)
-                            updateTool(event.callId) { it.copy(arguments = it.arguments + event.argumentsDelta) }
-                            emit(HarnessEventType.TOOL_CALL_DELTA, JObject().put("callId", event.callId).put("delta", event.argumentsDelta))
+                            if (display) {
+                                updateTool(event.callId) { it.copy(arguments = it.arguments + event.argumentsDelta) }
+                                emit(HarnessEventType.TOOL_CALL_DELTA, JObject().put("callId", event.callId).put("delta", event.argumentsDelta))
+                            }
                         }
                         is ProviderEvent.ToolCallCompleted -> aggregator.apply(event)
                         is ProviderEvent.NativeEnvelope -> {
@@ -394,6 +405,7 @@ class HarnessRun(
         tool.startsWith("playback.") -> "playback"
         tool.startsWith("apps.") -> "apps"
         tool.startsWith("media.") || tool == "content.search" -> "media"
+        tool.startsWith("logs.") -> "logs"
         else -> "general"
     }
 

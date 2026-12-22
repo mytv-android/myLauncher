@@ -101,6 +101,28 @@ class HarnessRunEngineTest {
         } finally { scope.cancel() }
     }
 
+    @Test
+    fun `log reading requires approval until session granted`() = runBlocking {
+        val transport = FakeTransport(
+            toolRound("call-1", "logs.app", "{\"level\":\"W\",\"lines\":10}"),
+            listOf(ProviderEvent.TextDelta("done"), ProviderEvent.Finished(ProviderStopReason.COMPLETE)),
+        )
+        val granted = mutableSetOf<String>()
+        val facade = FakeFacade(granted = granted)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val engine = HarnessRunEngine(scope, FakeStore(), transport, facade, "ua")
+            val run = engine.start(endpoint(), "conversation", "read error logs", HarnessAgent.DIAGNOSTICS, emptyList())
+            val pending = withTimeout(5000) { run.snapshot.first { it.pending != null } }.pending!!
+            assertEquals("logs.app", pending.toolName)
+            assertEquals(0, facade.executions.get())
+            engine.decide(run.runId, "call-1", true, true)
+            withTimeout(5000) { run.snapshot.first { it.phase == RunPhase.COMPLETED } }
+            assertEquals(1, facade.executions.get())
+            assertTrue("logs" in granted)
+        } finally { scope.cancel() }
+    }
+
     private fun toolRound(id: String, name: String, arguments: String): List<ProviderEvent> = listOf(
         ProviderEvent.ToolCallStarted(id, name),
         ProviderEvent.ToolCallDelta(id, arguments),
@@ -126,12 +148,17 @@ class HarnessRunEngineTest {
         }
     }
 
-    private class FakeFacade(private val delayMillis: Long = 0) : HarnessToolFacade {
+    private class FakeFacade(
+        private val delayMillis: Long = 0,
+        private val granted: MutableSet<String>? = null,
+    ) : HarnessToolFacade {
         val executions = AtomicInteger()
         val maxActive = AtomicInteger()
         private val active = AtomicInteger()
-        override fun readGranted(category: String): Boolean = true
-        override fun grantRead(category: String, granted: Boolean) = Unit
+        override fun readGranted(category: String): Boolean = granted?.let { category in it } ?: true
+        override fun grantRead(category: String, granted: Boolean) {
+            this.granted?.let { if (granted) it += category else it -= category }
+        }
         override suspend fun preview(call: PendingToolCall, arguments: JObject): ToolPreview = ToolPreview(
             call.callId, call.name, ToolPermission.W2, call.name, arguments.optString("key"),
         )

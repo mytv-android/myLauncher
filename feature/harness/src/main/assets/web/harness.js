@@ -57,9 +57,10 @@
     history: '浏览记录',
     playback: '播放诊断',
     apps: '应用列表',
-    media: '本机文件名'
+    media: '本机文件名',
+    logs: '运行日志'
   };
-  var PERMISSION_ORDER = ['history_collection', 'history', 'playback', 'apps', 'media'];
+  var PERMISSION_ORDER = ['history_collection', 'history', 'playback', 'apps', 'media', 'logs'];
 
   var TOOL_STATE_LABELS = {
     preparing: '正在准备工具',

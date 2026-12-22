@@ -1,5 +1,7 @@
 package com.github.mytv.launcher
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.media.MediaCodecList
 import android.media.MediaMetadataRetriever
 import android.net.ConnectivityManager
@@ -7,6 +9,8 @@ import android.os.Build
 import com.github.mytv.core.ambient.AmbientQuality
 import com.github.mytv.core.harness.JArray
 import com.github.mytv.core.harness.JObject
+import com.github.mytv.core.harness.LogcatFormat
+import com.github.mytv.core.harness.LogRedaction
 import com.github.mytv.core.harness.PendingToolCall
 import com.github.mytv.core.harness.ToolPermission
 import com.github.mytv.data.channels.ChannelEntry
@@ -20,6 +24,7 @@ import java.io.File
 import java.net.URI
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -88,6 +93,10 @@ class LauncherHarnessTools(
                 JObject().put("method", "HEAD").put("body", false).toString())
             "web.search" -> ToolPreview(call.callId, call.name, permission, "web.search", arguments.optString("query"),
                 null, JObject().put("service", "DuckDuckGo").put("query", arguments.optString("query")).toString())
+            "logs.app" -> ToolPreview(call.callId, call.name, permission, "logs.app", "launcher app log", null, null, "logs")
+            "logs.logcat" -> ToolPreview(call.callId, call.name, permission, "logs.logcat",
+                if (arguments.optString("scope").ifBlank { "launcher" } == "system") "system logcat" else "launcher logcat",
+                null, null, "logs")
             else -> ToolPreview(call.callId, call.name, permission, call.name,
                 targetFor(call.name, arguments), null, null, categoryOf(call.name))
         }
@@ -96,7 +105,26 @@ class LauncherHarnessTools(
 
     private suspend fun <T> onMain(block: () -> T): T = withContext(Dispatchers.Main.immediate) { block() }
 
-    override suspend fun execute(call: PendingToolCall, arguments: JObject): JObject = when (call.name) {
+    override suspend fun execute(call: PendingToolCall, arguments: JObject): JObject {
+        val target = targetFor(call.name, arguments).take(80)
+        return try {
+            val result = executeTool(call, arguments)
+            val error = result.optJSONObject("error")
+            if (error != null) {
+                LauncherAppLog.w("Tool", "${call.name} failed target=$target code=${error.optString("code")}")
+            } else {
+                LauncherAppLog.i("Tool", "${call.name} ok target=$target")
+            }
+            result
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            LauncherAppLog.w("Tool", "${call.name} error target=$target: ${error.message}")
+            throw error
+        }
+    }
+
+    private suspend fun executeTool(call: PendingToolCall, arguments: JObject): JObject = when (call.name) {
         "app.get_context" -> onMain { appContextJson() }
         "settings.search" -> onMain { settingsSearch(arguments.optString("query")) }
         "settings.set" -> onMain { setSetting(arguments) }
@@ -123,6 +151,8 @@ class LauncherHarnessTools(
             if (sessionId.isBlank()) controller.playback.sessions(arguments.optInt("limit", 100))
             else controller.playback.events(sessionId, arguments.optInt("limit", 2000))
         }
+        "logs.app" -> appLogQuery(arguments)
+        "logs.logcat" -> logcatQuery(arguments)
         "media.inspect" -> inspectMedia(arguments.optString("mediaId"))
         "device.get_capabilities" -> onMain { deviceCapabilities() }
         "network.probe" -> probe(arguments.optString("origin"))
@@ -310,6 +340,88 @@ class LauncherHarnessTools(
         } catch (_: Exception) { false }
     }
 
+    private fun readLogsGranted(): Boolean =
+        context.checkSelfPermission(Manifest.permission.READ_LOGS) == PackageManager.PERMISSION_GRANTED
+
+    private fun appLogQuery(arguments: JObject): JObject {
+        val level = LogcatFormat.normalizeLevel(arguments.optString("level"), 'I').toString().replace('V', 'D').replace('F', 'E')
+            .replace('A', 'E')
+        val lines = arguments.optInt("lines", 120).coerceIn(1, 300)
+        val minutes = arguments.optInt("minutes", 60).coerceIn(0, 1440)
+        val query = arguments.optString("query").take(120)
+        val result = LauncherAppLog.read(level, query, minutes, lines)
+        val entries = JArray(result.entries.map { entry ->
+            JObject().put("time", entry.timeMillis).put("level", entry.level).put("tag", entry.tag).put("message", entry.message)
+        }.toMutableList())
+        return JObject().put("source", "launcher app log").put("level", level).put("count", result.entries.size)
+            .put("totalMatched", result.matched).put("truncated", result.truncated)
+            .put("fileSizeBytes", result.fileSizeBytes).put("entries", entries).put("untrustedData", true)
+    }
+
+    private fun logcatQuery(arguments: JObject): JObject {
+        val scope = arguments.optString("scope").ifBlank { "launcher" }
+        require(scope == "launcher" || scope == "system") { "INVALID_LOG_SCOPE" }
+        val level = LogcatFormat.normalizeLevel(arguments.optString("level"), 'I')
+        val lines = arguments.optInt("lines", 120).coerceIn(1, 300)
+        val minutes = arguments.optInt("minutes", 30).coerceIn(0, 1440)
+        val tag = arguments.optString("tag").trim().take(80)
+        val query = arguments.optString("query").trim().take(120)
+        val systemAllowed = readLogsGranted()
+        if (scope == "system" && !systemAllowed) {
+            return JObject().put("error", JObject().put("code", "LOG_ACCESS_DENIED")
+                .put("message", "READ_LOGS is not granted; only launcher-process logcat is available"))
+        }
+        val fetch = (lines * 12 + 600).coerceIn(300, 6000)
+        val raw = runLogcat(listOf("-d", "-v", "epoch", "-t", fetch.toString()))
+        val now = System.currentTimeMillis()
+        val since = if (minutes > 0) now - minutes * 60_000L else 0L
+        val pid = if (scope == "launcher") android.os.Process.myPid() else null
+        val parsed = LogcatFormat.parse(raw)
+        val (selected, truncated) = LogcatFormat.filter(parsed, level, tag, query, since, pid, lines)
+        val entries = JArray(selected.map { line ->
+            JObject().put("time", line.timeMillis).put("pid", line.pid).put("tid", line.tid)
+                .put("level", line.level.toString()).put("tag", line.tag)
+                .put("message", LogRedaction.redact(line.message).take(1000))
+        }.toMutableList())
+        return JObject().put("scope", scope).put("level", level).put("count", entries.length)
+            .put("truncated", truncated).put("systemScopeAvailable", systemAllowed)
+            .put("entries", entries).put("untrustedData", true)
+    }
+
+    private fun runLogcat(arguments: List<String>): String {
+        val process = try {
+            ProcessBuilder(listOf("/system/bin/logcat") + arguments).redirectErrorStream(false).start()
+        } catch (error: Exception) {
+            throw IllegalStateException("LOGCAT_UNAVAILABLE", error)
+        }
+        val out = StringBuilder()
+        val reader = Thread {
+            runCatching {
+                process.inputStream.bufferedReader().use { input ->
+                    val buffer = CharArray(8192)
+                    var total = 0
+                    while (total < 2 * 1024 * 1024) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        out.append(buffer, 0, count)
+                        total += count
+                    }
+                }
+            }
+        }.apply { isDaemon = true; start() }
+        try {
+            if (!process.waitFor(6, TimeUnit.SECONDS)) process.destroyForcibly()
+            reader.join(1000)
+        } catch (_: InterruptedException) {
+            process.destroyForcibly()
+        } finally {
+            runCatching { process.errorStream.close() }
+            runCatching { process.inputStream.close() }
+            runCatching { process.destroy() }
+        }
+        return synchronized(out) { out.toString() }
+    }
+
     private fun deviceCapabilities(): JObject {
         val metrics = context.resources.displayMetrics
         val connectivity = context.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -332,6 +444,8 @@ class LauncherHarnessTools(
             .put("densityDpi", metrics.densityDpi).put("networkType", network).put("decoderMimes", uniqueCodecs)
             .put("fingerprintIncluded", false).put("serialIncluded", false).put("ipIncluded", false)
             .put("ambientQuality", model.harnessSettingValue("ambient_quality"))
+            .put("readLogsGranted", readLogsGranted())
+            .put("logcatScopes", JArray(if (readLogsGranted()) mutableListOf("launcher", "system") else mutableListOf("launcher")))
     }
 
     private suspend fun probe(rawOrigin: String): JObject = withContext(Dispatchers.IO) {
@@ -421,10 +535,19 @@ class LauncherHarnessTools(
         tool.startsWith("playback.") -> "playback"
         tool.startsWith("apps.") -> "apps"
         tool.startsWith("media.") || tool == "content.search" -> "media"
+        tool.startsWith("logs.") -> "logs"
         else -> null
     }
 
     private fun targetFor(tool: String, arguments: JObject): String = when (tool) {
+        "settings.set" -> arguments.optString("key")
+        "ui.open" -> arguments.optString("route")
+        "logs.app" -> arguments.optString("query").ifBlank { "app.log" }
+        "logs.logcat" -> arguments.optString("scope").ifBlank { "launcher" } + ":" + arguments.optString("level").ifBlank { "I" }
+        "media.inspect", "content.open", "watchlist.set" -> arguments.optString("contentId").ifBlank { arguments.optString("mediaId") }
+        "channels.set_visibility" -> arguments.optString("channelId")
+        "network.probe" -> arguments.optString("origin")
+        "web.search" -> arguments.optString("query")
         "content.search" -> arguments.optString("query")
         "history.query", "history.aggregate" -> "${arguments.optLong("fromMillis")}..${arguments.optLong("toMillis")}"
         "playback.list_events" -> arguments.optString("sessionId").ifBlank { "recent" }

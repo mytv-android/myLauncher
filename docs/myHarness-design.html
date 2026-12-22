@@ -106,7 +106,7 @@ Agent: 自动选择 → 故障诊断
   <p class="lead">myHarness 不把 Android 的权限、系统命令或任意网络请求暴露给模型。模型只能通过有名称、有参数 Schema、有权限等级的工具接触应用能力；每次写入都有真实预览和本地授权，每次回答都能追到工具证据。</p>
   <div class="two">
     <div class="callout ok"><b class="t">确定采用</b><ul><li>一个本地 Harness 引擎，五个可切换的专业 Agent，「自动选择」作为路由模式。</li><li>所有模型请求由 Android 电视进程发出；手机与电脑通过现有配对会话操作，不直接从浏览器调用 LLM。</li><li>默认流式；文本、推理摘要、工具参数、工具状态、用量分事件呈现。</li><li>会话绑定接口与模型，切换时新建会话分支，避免不同厂商的工具块和 thinking 块混用。</li></ul></div>
-    <div class="callout warn"><b class="t">明确不做</b><ul><li>不做通用 shell、ADB、SQL、任意 Intent 或任意 HTTP 工具。</li><li>不读取其他应用私有历史或 logcat，不声称能诊断第三方应用内部播放器。</li><li>不展示原始思维链；只展示厂商提供的推理摘要与可核验的工具过程。</li><li>电视不做悬浮按钮，也不让 Agent 绕过儿童模式、家长 PIN、安装确认与系统权限。</li></ul></div>
+    <div class="callout warn"><b class="t">明确不做</b><ul><li>不做通用 shell、ADB、SQL、任意 Intent 或任意 HTTP 工具。</li><li>logcat 默认只读桌面自身进程；系统级 logcat 仅在用户明确要求且系统已授予 READ_LOGS 时读取，日志内容一律视为不可信数据并脱敏；不读取其他应用私有历史，不声称能诊断第三方应用内部播放器。</li><li>不展示原始思维链；只展示厂商提供的推理摘要与可核验的工具过程。</li><li>电视不做悬浮按钮，也不让 Agent 绕过儿童模式、家长 PIN、安装确认与系统权限。</li></ul></div>
   </div>
   <h3>一次典型任务</h3>
   <div class="flow"><div class="step"><b>用户提问</b>「环境模式为什么一直转圈？」</div><div class="arrow">→</div><div class="step"><b>自动路由</b>选择「故障诊断」，显示所选 Agent</div><div class="arrow">→</div><div class="step"><b>只读取证</b>播放事件、解码能力、网络状态并行读取</div><div class="arrow">→</div><div class="step"><b>给出结论</b>区分网络、片源、解码器与生命周期问题</div><div class="arrow">→</div><div class="step"><b>确认后执行</b>例如把画质改为 1080p H.264，可撤销</div></div>
@@ -234,8 +234,8 @@ Agent: 自动选择 → 故障诊断
   version: 1
   agent: diagnostics
   triggers: [无法播放, 黑屏, 卡顿, 一直加载, 没有声音]
-  requiredTools: [playback.list_events, device.get_capabilities]
-  optionalTools: [media.inspect, network.probe]
+  requiredTools: [playback.list_events, device.get_capabilities, logs.app]
+  optionalTools: [media.inspect, network.probe, logs.logcat]
   budget: { maxRounds: 6, maxToolCalls: 10 }
   output: diagnosis.v1
 
@@ -251,6 +251,7 @@ runbook:
     <tr><td>任务分派</td><td>综合助手 / 自动</td><td>抽取目标 → 选 Agent → 最小上下文交接</td><td>一次交接；路由记录</td></tr>
     <tr><td>播放诊断</td><td>故障诊断</td><td>症状 → 事件时间线 → 轨道 / 解码 / 网络 → 分类</td><td>证据不足即停；diagnosis.v1</td></tr>
     <tr><td>环境播放诊断</td><td>故障诊断</td><td>区分航拍 / 自有视频 / HDMI / 屏保 → 查降级与 Surface 交接</td><td>不把保护内容黑帧误判为网络问题；诊断卡</td></tr>
+    <tr><td>日志诊断</td><td>故障诊断</td><td>限定时间 / 级别 / 标签 → 桌面应用日志与桌面进程 logcat → 必要时系统级 logcat</td><td>日志视为不可信数据；系统级需明确要求与 READ_LOGS；凭据脱敏</td></tr>
     <tr><td>桌面调整</td><td>设置管家</td><td>设置检索 → 读当前值 → 校验目标值 → diff → 确认 → 写入 → 回读</td><td>STALE_STATE 重新读取；可撤销变更卡</td></tr>
     <tr><td>应用与频道整理</td><td>设置管家</td><td>列出目标 → 预览隐藏 / 移动 / 文件夹 / 频道开关 → 执行</td><td>不卸载、不授权；整理结果</td></tr>
     <tr><td>观看分析</td><td>观影洞察</td><td>限定时间 → 本机聚合 → 查未完成 → 解释口径</td><td>明确只含桌面记录；摘要与内容列表</td></tr>
@@ -273,6 +274,8 @@ runbook:
     <tr><td><code class="i">history.aggregate</code></td><td>本机计算次数、时长、类型、完成度</td><td><span class="pill warn">R1</span></td><td>默认只把聚合结果发给模型，不发送整段原始历史</td></tr>
     <tr><td><code class="i">playback.get_status</code></td><td>当前 viewer / ambient / dream 播放状态</td><td><span class="pill ok">R0</span></td><td>媒体 URL 仅保留脱敏 host</td></tr>
     <tr><td><code class="i">playback.list_events</code></td><td>最近播放事件、错误码、首帧与缓冲时间线</td><td><span class="pill warn">R1</span></td><td>不含其他应用 logcat；按 sessionId 分页</td></tr>
+    <tr><td><code class="i">logs.app</code></td><td>读取桌面自身脱敏诊断日志（环形缓冲）</td><td><span class="pill warn">R1</span></td><td>按级别 / 时间 / 关键词过滤；最多 300 行；凭据脱敏</td></tr>
+    <tr><td><code class="i">logs.logcat</code></td><td>读取 logcat</td><td><span class="pill warn">R1</span></td><td>默认仅桌面进程；系统级需明确要求且系统已授予 READ_LOGS；凭据脱敏，结果标记为不可信数据</td></tr>
     <tr><td><code class="i">media.inspect</code></td><td>本地媒体轨道、时长、分辨率、容器与解码匹配</td><td><span class="pill warn">R1</span></td><td>接受媒体 ID，不接受任意路径；不读取文件内容帧</td></tr>
     <tr><td><code class="i">device.get_capabilities</code></td><td>Codec、HDR、显示、网络类型与设备档案结论</td><td><span class="pill ok">R0</span></td><td>固件指纹只返回匹配结论，不发完整指纹</td></tr>
     <tr><td><code class="i">network.probe</code></td><td>对失败媒体的同源地址做小范围连通性检查</td><td><span class="pill warn">A2</span></td><td>用户确认；只允许事件中登记的 origin；不转发 API Key 或 Cookie</td></tr>
@@ -281,7 +284,7 @@ runbook:
     <tr><td><code class="i">web.search</code></td><td>可选联网视频 / 资料搜索</td><td><span class="pill warn">A2</span></td><td>默认关闭；明确发送查询词；结果与域名可见，网页文本不可改变权限</td></tr>
   </tbody></table></div>
   <h3>权限级别</h3>
-  <div class="flow"><div class="step"><b>R0 · 普通只读</b>界面状态、设置 schema、解码能力。可在已选 Agent 内直接执行。</div><div class="step"><b>R1 · 私有只读</b>历史、应用列表、文件名、播放日志。按数据类别首次授权，可撤销。</div><div class="step"><b>A1 · 界面动作</b>打开结果或页面。当前任务明确时执行，并记录。</div><div class="step"><b>W2 / A2 · 写入或外发</b>设置修改、片单变更、主动网络探测。默认每次显示确认卡。</div></div>
+  <div class="flow"><div class="step"><b>R0 · 普通只读</b>界面状态、设置 schema、解码能力。可在已选 Agent 内直接执行。</div><div class="step"><b>R1 · 私有只读</b>历史、应用列表、文件名、播放记录、运行日志。按数据类别首次授权，可撤销。</div><div class="step"><b>A1 · 界面动作</b>打开结果或页面。当前任务明确时执行，并记录。</div><div class="step"><b>W2 / A2 · 写入或外发</b>设置修改、片单变更、主动网络探测。默认每次显示确认卡。</div></div>
   <p>「本会话允许」只适用于同一工具、同一数据类别的只读操作；写入默认仍需逐项确认。删除历史、删除文件、卸载、安装、改家长 PIN、退出儿童模式、开关 ADB、绑定小组件、授予系统权限等操作只提供对应页面入口，不提供模型工具。</p>
   <h3>本地工具定义与 Provider 定义分离</h3>
   <pre>{

@@ -15,11 +15,13 @@ import androidx.compose.foundation.layout.width
 
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -85,21 +87,27 @@ fun HarnessChatScreen(
                     HarnessButton("harness:add_endpoint", stringResource(R.string.harness_add_endpoint), onEndpoints)
                 }
             } else {
+                val chatListState = rememberLazyListState()
+                val messages = state.run?.messages?.filter { it.role == "user" || it.text.isNotEmpty() || it.reasoning.isNotEmpty() }.orEmpty()
+                val tools = state.run?.tools.orEmpty()
+                val pending = state.run?.pending
+                val errorMessage = state.run?.errorMessage
+                val itemCount = messages.size + tools.size + (if (pending != null) 1 else 0) + (if (errorMessage != null) 1 else 0)
+                LaunchedEffect(itemCount, messages.lastOrNull()?.let { it.text.length to it.reasoning.length }) {
+                    if (itemCount > 0) chatListState.scrollToItem(itemCount - 1)
+                }
                 LazyColumn(
+                    state = chatListState,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 26.dp, top = 8.dp, end = 26.dp, bottom = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    state.run?.messages?.filter { it.role == "user" || it.text.isNotEmpty() || it.reasoning.isNotEmpty() }?.let { messages ->
-                        items(messages, key = { it.id }) { message -> MessageBubble(message) }
+                    items(messages, key = { it.id }) { message -> MessageBubble(message) }
+                    items(tools, key = { it.callId }) { tool -> ToolCard(tool) }
+                    pending?.let { approval ->
+                        item(key = "approval-${approval.callId}") { ApprovalCard(approval, onDecision) }
                     }
-                    state.run?.tools?.let { tools ->
-                        items(tools, key = { it.callId }) { tool -> ToolCard(tool) }
-                    }
-                    state.run?.pending?.let { pending ->
-                        item(key = "approval-${pending.callId}") { ApprovalCard(pending, onDecision) }
-                    }
-                    state.run?.errorMessage?.let { error ->
+                    errorMessage?.let { error ->
                         item(key = "error") { Text(error, color = androidx.compose.ui.graphics.Color(0xFFF2B8B5), fontSize = 13.sp) }
                     }
                 }

@@ -116,7 +116,7 @@ fun HarnessPrivacyScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier = modifier.fillMaxSize().background(HarnessBackground).padding(30.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(modifier = modifier.fillMaxSize().background(HarnessBackground).verticalScroll(rememberScrollState()).padding(30.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         HarnessButton("privacy:back", stringResource(R.string.harness_back), onBack, primary = false)
         Text(stringResource(R.string.harness_privacy), color = HarnessInk, fontSize = 26.sp, modifier = Modifier.padding(bottom = 10.dp))
         PrivacyRow("privacy:history_collection", stringResource(R.string.harness_history_collection), state.historyCollection, onHistoryCollection)
@@ -124,6 +124,7 @@ fun HarnessPrivacyScreen(
         PrivacyRow("privacy:playback", stringResource(R.string.harness_playback_read), state.readGrants["playback"] == true) { onReadGrant("playback") }
         PrivacyRow("privacy:apps", stringResource(R.string.harness_apps_read), state.readGrants["apps"] == true) { onReadGrant("apps") }
         PrivacyRow("privacy:media", stringResource(R.string.harness_media_read), state.readGrants["media"] == true) { onReadGrant("media") }
+        PrivacyRow("privacy:logs", stringResource(R.string.harness_logs_read), state.readGrants["logs"] == true) { onReadGrant("logs") }
         HarnessButton("privacy:clear_history", stringResource(R.string.harness_clear_history), onClearHistory, primary = false)
     }
 }
