@@ -1,0 +1,605 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="myHarness 功能与界面提案：用户自备模型接口，本地 Agent 与 Skill，电视、手机、电脑三端 UI，多厂商流式协议与受控工具调用。">
+<title>myHarness 功能与界面方案</title>
+<style>
+:root{
+  --bg:#f7f7fb;--bg2:#eff0f6;--card:#fff;--sunk:#e8eaf1;--fg:#1a1c20;--fg2:#4b4e57;
+  --line:#c9cbd4;--strong:#747781;--accent:#345ca8;--onaccent:#fff;--soft:#dce5fa;--onsoft:#102c57;
+  --code:#14171d;--codefg:#e5e8ef;--ok:#197248;--okbg:#def2e6;--warn:#895000;--warnbg:#fff0d9;--bad:#ad2923;--badbg:#fae4e2;
+  --body:"Roboto Flex","Noto Sans SC","Microsoft YaHei UI","PingFang SC",system-ui,sans-serif;
+  --mono:"Roboto Mono","Cascadia Code",Consolas,monospace;color-scheme:light;
+}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){
+  --bg:#111317;--bg2:#1a1c21;--card:#1e2025;--sunk:#292c33;--fg:#e3e5eb;--fg2:#bec1ca;
+  --line:#3b3e47;--strong:#979aa5;--accent:#b2c8f5;--onaccent:#102c57;--soft:#263e66;--onsoft:#e0eaff;
+  --code:#0b0d11;--codefg:#e3e5eb;--ok:#91dbb0;--okbg:#143324;--warn:#f0c27d;--warnbg:#39280f;--bad:#f2b8b5;--badbg:#3d1715;color-scheme:dark;
+}}
+:root[data-theme=dark]{
+  --bg:#111317;--bg2:#1a1c21;--card:#1e2025;--sunk:#292c33;--fg:#e3e5eb;--fg2:#bec1ca;
+  --line:#3b3e47;--strong:#979aa5;--accent:#b2c8f5;--onaccent:#102c57;--soft:#263e66;--onsoft:#e0eaff;
+  --code:#0b0d11;--codefg:#e3e5eb;--ok:#91dbb0;--okbg:#143324;--warn:#f0c27d;--warnbg:#39280f;--bad:#f2b8b5;--badbg:#3d1715;color-scheme:dark;
+}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:18px}body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--body);font-size:16px;line-height:1.75}
+button,input,select,textarea{font:inherit}button{cursor:pointer}a{color:var(--accent);text-underline-offset:3px}h1,h2,h3,h4{margin:0;line-height:1.25;text-wrap:balance}h1{font-size:clamp(34px,5vw,62px);letter-spacing:-.035em;font-weight:780}h2{font-size:clamp(24px,2.5vw,31px);letter-spacing:-.015em}h3{font-size:19px;margin-top:30px}p{margin:10px 0}ul,ol{padding-left:22px}li{margin:5px 0}strong{font-weight:680}code,pre,kbd{font-family:var(--mono)}code.i{font-size:.86em;background:var(--sunk);border-radius:5px;padding:2px 6px;overflow-wrap:anywhere}.muted{color:var(--fg2)}.small{font-size:13px}.wrap{max-width:1420px;margin:auto;padding:0 24px}.ic{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}.icon-defs{position:absolute;width:0;height:0;overflow:hidden}
+.mast{padding:48px 0 24px;max-width:1120px}.meta{display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--fg2);margin-bottom:18px}.brandline{display:inline-flex;align-items:center;gap:8px;color:var(--accent);font-weight:750}.brandline .ic{width:25px;height:25px}.mast h1{max-width:930px}.thesis{font-size:clamp(16px,1.5vw,19px);color:var(--fg2);max-width:970px;line-height:1.8}.thesis strong{color:var(--fg)}.chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:5px 11px;font-size:13px;line-height:1.45;background:var(--card);color:var(--fg2)}.chip.key{border-color:transparent;background:var(--soft);color:var(--onsoft);font-weight:650}.chip.ok{border-color:transparent;background:var(--okbg);color:var(--ok)}
+.proto{display:grid;grid-template-columns:minmax(0,1fr) 284px;gap:18px;align-items:start}.tv-stage{position:relative;width:100%;aspect-ratio:16/9;background:#07090e;border-radius:18px;overflow:hidden;box-shadow:0 28px 70px -34px #0009,0 0 0 1px #7775;outline:none}.tv-stage:focus-visible{box-shadow:0 0 0 3px var(--accent),0 28px 70px -34px #0009}.tv{position:absolute;left:0;top:0;width:960px;height:540px;transform-origin:0 0;overflow:hidden;background:#0c1018;color:#edf0f7;font-family:"Noto Sans SC","Microsoft YaHei UI",system-ui,sans-serif;line-height:1.35;user-select:none}.tv *{box-sizing:border-box}.tv button{font:inherit;color:inherit;border:0;padding:0;background:none}.tv .ic{width:18px;height:18px}.tv-bg{position:absolute;inset:0;background:radial-gradient(ellipse at 80% 10%,#5d789566 0,transparent 48%),linear-gradient(125deg,#192638 0,#111723 42%,#0c0f16 100%)}.tv-bg::before{content:"";position:absolute;inset:0;background:linear-gradient(115deg,transparent 45%,#a5c7d00c 45.2%,transparent 70%),radial-gradient(ellipse at 90% 80%,#6373a13b,transparent 55%)}.tv-scrim{position:absolute;inset:0;background:linear-gradient(90deg,#080b11e8 0,#080b1188 38%,transparent 72%),linear-gradient(0deg,#090c13 0,#090c13dd 17%,transparent 58%)}.tv-top{position:absolute;left:46px;right:58px;top:26px;height:44px;display:flex;align-items:center;gap:12px;z-index:4}.tv-cap{height:44px;border-radius:22px;background:#282a30bd;backdrop-filter:blur(18px);display:flex;align-items:center;padding:4px;gap:3px}.tv-tab{height:36px;padding:0 17px;border-radius:18px;display:flex;align-items:center;justify-content:center;font-size:16px;color:#f3f6fa;white-space:nowrap}.tv-tab.sel{background:#ffffff24}.tv-tab.icon{width:38px;padding:0}.tv-tools{padding:6px;gap:5px}.tv-tool{width:32px;height:32px;border-radius:16px;background:#ffffff16;display:grid;place-items:center}.tv-status{margin-left:auto;display:flex;align-items:center;gap:11px;color:#ffffffbd;font-size:16px;font-variant-numeric:tabular-nums}.tv-status i{height:17px;width:1px;background:#ffffff66}.tv [data-fx]{cursor:pointer;transition:transform .22s cubic-bezier(.3,1.35,.5,1),background-color .18s,color .18s,box-shadow .18s,border-radius .18s}.tv [data-fx].fx{background:#e6f2ff!important;color:#070a10!important;box-shadow:0 0 0 2px #e6f2ff,0 0 25px #91baff66;z-index:8}.tv-hero{position:absolute;left:58px;top:126px;width:510px}.tv-source{font-size:14px;color:#c6d0dd;display:flex;align-items:center;gap:7px}.tv-source .ic{width:16px;height:16px}.tv-hero h3{font-size:39px;font-weight:450;letter-spacing:-.025em;margin:8px 0}.tv-hero p{font-size:14px;color:#c3c9d3;margin:0;max-width:440px}.tv-rowtitle{position:absolute;left:58px;top:286px;font-size:14px;color:#b9bbc4}.tv-homecards{position:absolute;left:58px;top:314px;display:flex;gap:18px}.tv-hcard{position:relative;width:368px;height:158px;border-radius:20px;background:linear-gradient(120deg,#a9c5ff26,#b3a5d912),#202630c9;border:1px solid #c1d4ff2b;backdrop-filter:blur(20px);text-align:left;padding:22px;overflow:hidden}.tv-hcard.wide{width:390px}.tv-hcard.small{width:190px}.tv-hcard .hmark{width:42px;height:42px;border-radius:14px;background:#dbe7ff;color:#152c53;display:grid;place-items:center;margin-bottom:15px}.tv-hcard .hmark .ic{width:27px;height:27px}.tv-hcard b{display:block;font-size:23px;font-weight:650}.tv-hcard p{margin:5px 0 0;color:#c5cbd6;font-size:13px}.tv-hcard .go{position:absolute;right:18px;top:20px;width:30px;height:30px;border-radius:15px;background:#ffffff12;display:grid;place-items:center}.tv-hcard.small b{font-size:18px}.tv-hcard.small .hmark{width:36px;height:36px;margin-bottom:12px}.tv-hcard.small .hmark .ic{width:22px;height:22px}.tv-hcard.fx{transform:scale(1.055);border-radius:15px}.tv-harness-bg{position:absolute;inset:0;background:radial-gradient(ellipse at 85% 0,#4d669326,transparent 48%),#0d1119}.h-rail{position:absolute;left:0;top:0;bottom:0;width:238px;background:#171b23ed;border-right:1px solid #ffffff10;backdrop-filter:blur(25px);padding:20px 14px 14px;display:flex;flex-direction:column}.h-brand{display:flex;align-items:center;gap:9px;padding:0 8px 18px;font-size:20px;font-weight:700}.h-brand .ic{width:27px;height:27px;color:#bed1ff}.h-new{height:40px;border-radius:20px;background:#dce8ff;color:#14294c;display:flex;align-items:center;justify-content:center;gap:7px;font-size:14px;font-weight:650;margin-bottom:17px}.h-label{font-size:11px;color:#8f96a5;padding:0 10px;margin:6px 0 6px}.h-nav{display:flex;align-items:center;gap:9px;min-height:39px;padding:7px 10px;border-radius:13px;color:#c6cbd5;text-align:left;font-size:13px;margin-bottom:3px}.h-nav.active{background:#ffffff10;color:#fff}.h-nav .ic{width:17px;height:17px}.h-nav .mini{margin-left:auto;font-size:10px;color:#939ba9}.h-rail .bottom{margin-top:auto}.h-main{position:absolute;left:238px;right:0;top:0;bottom:0}.h-head{height:64px;padding:0 28px;display:flex;align-items:center;gap:9px;border-bottom:1px solid #ffffff0c}.h-agent{font-size:15px;font-weight:650}.h-model{font-size:11px;color:#aab2c1;background:#ffffff0b;border:1px solid #ffffff13;border-radius:10px;padding:3px 8px}.h-head .h-model:last-child{margin-left:auto}.h-scroll{position:absolute;left:0;right:0;top:64px;bottom:78px;overflow:hidden;padding:19px 28px}.h-msg{display:flex;gap:10px;margin-bottom:16px;max-width:610px}.h-msg.user{margin-left:auto;justify-content:flex-end}.h-avatar{width:29px;height:29px;border-radius:10px;background:#b7ccfb;color:#15284b;display:grid;place-items:center;flex:none}.h-avatar .ic{width:18px;height:18px}.h-bubble{padding:10px 14px;border-radius:6px 18px 18px 18px;background:#1d232e;font-size:13px;line-height:1.6;color:#e5e9f1}.h-msg.user .h-bubble{border-radius:18px 6px 18px 18px;background:#314260;color:#f4f7ff}.h-bubble p{margin:0 0 7px}.h-bubble p:last-child{margin:0}.h-tools{margin:2px 0 15px 39px;border:1px solid #ffffff12;background:#151b24;border-radius:15px;overflow:hidden;max-width:590px}.h-tool{display:flex;align-items:center;gap:9px;padding:8px 12px;border-bottom:1px solid #ffffff0c;font-size:11px;color:#b9c1cf}.h-tool:last-child{border:0}.h-tool code{font-size:10.5px;color:#d5dce8}.h-tool .state{margin-left:auto;color:#9bd4b2;font-size:10px}.h-tool .state.wait{color:#f0ca86}.h-tool .ic{width:15px;height:15px}.h-evidence{display:flex;gap:7px;margin:9px 0}.h-pill{border-radius:12px;background:#ffffff0b;padding:4px 9px;font-size:10px;color:#bdc7d6}.h-actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}.h-btn{min-height:32px;padding:6px 13px;border-radius:16px;background:#d9e6ff;color:#15294b;font-size:12px;font-weight:650;display:inline-flex;align-items:center;gap:6px}.h-btn.ghost{background:#ffffff0c;color:#d6dce7;border:1px solid #ffffff18}.h-composer{position:absolute;left:24px;right:24px;bottom:18px;height:48px;border-radius:24px;background:#202631;border:1px solid #ffffff17;display:flex;align-items:center;padding:5px 6px 5px 17px;gap:8px}.h-input{text-align:left;color:#9da6b5;font-size:13px;flex:1}.h-send{width:37px;height:37px;border-radius:19px;background:#dbe7ff;color:#16294b;display:grid;place-items:center}.h-stop{background:#f3d6d4;color:#511d1a}.h-suggest{display:flex;gap:7px;margin:0 0 14px 39px;flex-wrap:wrap}.h-suggest button{border:1px solid #ffffff17;border-radius:15px;padding:5px 10px;font-size:11px;color:#cbd3df;background:#ffffff08}.h-confirm{margin:0 0 14px 39px;width:520px;border-radius:19px;background:#202632;border:1px solid #c6d6ff44;padding:16px}.h-confirm h4{font-size:15px;margin:0 0 11px}.h-diff{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:10px;background:#141a23;border-radius:12px;padding:12px;font-size:12px}.h-diff small{display:block;color:#929cac;font-size:10px}.h-diff .new{color:#c9dbff}.h-confirm .h-actions{margin-top:13px}.h-route{position:absolute;left:14px;top:168px;width:330px;background:#242a35;box-shadow:0 20px 55px #0009;border:1px solid #ffffff17;border-radius:22px;padding:9px;z-index:20}.h-route-head{padding:9px 10px;font-size:12px;color:#9ea7b6}.h-route-item{display:flex;gap:10px;padding:10px;border-radius:14px;text-align:left;width:100%;align-items:flex-start}.h-route-item .ic{margin-top:2px}.h-route-item b{display:block;font-size:13px}.h-route-item span{display:block;font-size:10px;color:#aeb6c3;margin-top:2px}.h-route-item.auto{background:#ffffff0b}.h-settings{position:absolute;inset:0;background:#10151e}.h-sethead{height:68px;display:flex;align-items:center;padding:0 34px;gap:12px;border-bottom:1px solid #ffffff10}.h-sethead h3{font-size:23px;margin:0}.h-setbody{position:absolute;left:0;right:0;top:68px;bottom:0;display:grid;grid-template-columns:280px 1fr}.h-providers{padding:20px 16px;border-right:1px solid #ffffff0d}.h-provider{display:flex;align-items:center;gap:10px;width:100%;padding:12px;border-radius:14px;text-align:left;margin-bottom:5px;font-size:13px}.h-provider.active{background:#ffffff0d}.h-provider .dot{width:7px;height:7px;border-radius:4px;background:#7dcfa1;margin-left:auto}.h-form{padding:20px 30px;display:grid;grid-template-columns:1fr 1fr;gap:12px 16px;align-content:start}.h-field{display:flex;flex-direction:column;gap:5px}.h-field.full{grid-column:1/3}.h-field label{font-size:11px;color:#aeb6c4}.h-value{min-height:38px;border-radius:11px;background:#1d242f;border:1px solid #ffffff13;padding:8px 11px;font-size:12px;color:#e4e9f2;text-align:left;display:flex;align-items:center;justify-content:space-between;gap:8px}.h-value code{font-size:10.5px}.h-form .h-actions{grid-column:1/3;margin-top:2px}.h-check{display:flex;align-items:center;gap:7px;font-size:11px;color:#9ed6b4;grid-column:1/3}.h-check .ic{width:15px;height:15px}.h-search-results{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:10px 0 0 39px;max-width:610px}.h-video{position:relative;height:105px;border-radius:12px;overflow:hidden;text-align:left;background:linear-gradient(145deg,#42526d,#192434)}.h-video:nth-child(2){background:linear-gradient(145deg,#66574d,#251c1b)}.h-video:nth-child(3){background:linear-gradient(145deg,#425e51,#192722)}.h-video::before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at 70% 30%,#ffffff22,transparent 50%),linear-gradient(0deg,#05070bcc,transparent 75%)}.h-video b{position:absolute;left:10px;right:8px;bottom:19px;font-size:12px}.h-video span{position:absolute;left:10px;bottom:6px;font-size:9px;color:#c7ccd5}.h-video.fx{transform:scale(1.08)}
+.control-panel{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;display:grid;gap:13px;font-size:13px;line-height:1.5}.control-panel h2{font-size:16px}.ctl-label{font-size:11px;font-weight:700;color:var(--fg2);margin-bottom:5px}.seg{display:flex;gap:3px;flex-wrap:wrap;background:var(--sunk);padding:3px;border-radius:13px}.seg button{flex:1 1 auto;border:0;background:transparent;color:var(--fg2);border-radius:10px;padding:6px 8px;font-size:11.5px;line-height:1.25}.seg button.on{background:var(--accent);color:var(--onaccent);font-weight:650}.readout{background:var(--sunk);border-radius:11px;padding:10px;font:10.5px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;color:var(--fg2);min-height:84px}.cap{font-size:12.5px;color:var(--fg2);margin:8px 2px 0}.docgrid{display:grid;grid-template-columns:205px minmax(0,1fr);gap:42px;padding:34px 0 80px}.toc{position:sticky;top:18px;align-self:start;font-size:13px;line-height:1.45}.toc b{display:block;font-size:11px;color:var(--fg2);letter-spacing:.08em;margin:0 0 8px 10px}.toc a{display:block;color:var(--fg2);text-decoration:none;padding:5px 10px;border-radius:9px}.toc a:hover{background:var(--sunk);color:var(--fg)}main{min-width:0;max-width:990px}.doc{padding:30px 0 20px;border-top:1px solid var(--line);scroll-margin-top:15px}.doc:first-child{border-top:0;padding-top:0}.num{font:12px var(--mono);color:var(--accent);display:block;margin-bottom:5px}.lead{font-size:17px;color:var(--fg2);max-width:850px}.tbl{overflow-x:auto;border:1px solid var(--line);border-radius:14px;margin:15px 0}table{border-collapse:collapse;width:100%;font-size:13.5px;line-height:1.55}th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--line)}th{font-size:12px;color:var(--fg2);background:var(--bg2);white-space:nowrap}tr:last-child td{border-bottom:0}td code,li code,p code{font-size:.86em;background:var(--sunk);padding:1px 5px;border-radius:5px;overflow-wrap:anywhere}.callout{padding:13px 16px;border-left:4px solid var(--strong);background:var(--sunk);border-radius:13px;margin:15px 0;font-size:14px}.callout.warn{background:var(--warnbg);border-color:var(--warn)}.callout.ok{background:var(--okbg);border-color:var(--ok)}.callout.bad{background:var(--badbg);border-color:var(--bad)}.callout b.t{display:block}.pill{display:inline-block;border-radius:999px;background:var(--sunk);color:var(--fg2);font-size:11px;font-weight:650;padding:2px 8px;white-space:nowrap}.pill.new{background:var(--soft);color:var(--onsoft)}.pill.ok{background:var(--okbg);color:var(--ok)}.pill.warn{background:var(--warnbg);color:var(--warn)}.pill.bad{background:var(--badbg);color:var(--bad)}pre{background:var(--code);color:var(--codefg);border-radius:14px;padding:16px 18px;overflow:auto;font-size:12px;line-height:1.65;margin:14px 0;tab-size:2}.flow{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}.flow .step{flex:1 1 120px;border:1px solid var(--line);background:var(--card);border-radius:13px;padding:11px 12px;font-size:12.5px;line-height:1.55}.flow .step b{display:block;font-size:13px}.flow .arrow{align-self:center;color:var(--strong)}.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}.three{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.agent-card{border-top:3px solid var(--accent);background:var(--card);border-radius:0 0 15px 15px;padding:15px 16px;box-shadow:0 0 0 1px var(--line)}.agent-card h4{font-size:16px;margin:0 0 5px}.agent-card p{font-size:13px;color:var(--fg2);margin:0}.agent-card .skills{font-size:11.5px;margin-top:10px;color:var(--accent)}.screen-band{background:var(--bg2);border:1px solid var(--line);border-radius:22px;padding:20px;margin:18px 0}.screen-band>h3{margin:0 0 5px}.screen-band>p{font-size:13px;color:var(--fg2);margin:0 0 16px}.device-row{display:flex;align-items:flex-start;justify-content:center;gap:24px;flex-wrap:wrap}.phone{width:342px;height:700px;border:7px solid #292c33;border-radius:39px;background:#f8f9fc;color:#191c22;box-shadow:0 18px 45px -25px #0008;overflow:hidden;position:relative;flex:none}.phone-screen{position:absolute;inset:0;background:#f8f9fc}.m-top{height:58px;padding:10px 17px;display:flex;align-items:center;gap:9px;border-bottom:1px solid #e3e5ec;background:#fff}.m-top .mh-mark{width:31px;height:31px;border-radius:11px;background:#dce6fb;color:#345ca8;display:grid;place-items:center}.m-top b{font-size:17px}.m-top .m-status{margin-left:auto;font-size:10px;color:#637083}.m-body{position:absolute;left:0;right:0;top:58px;bottom:66px;overflow:hidden;padding:15px}.m-card{border:1px solid #dfe2ea;background:#fff;border-radius:18px;padding:14px;margin-bottom:11px}.m-card.hero{background:linear-gradient(135deg,#e0e9fc,#ede9fa);border:0;min-height:142px}.m-card h4{margin:0 0 4px;font-size:16px}.m-card p{font-size:12px;color:#687080;margin:3px 0;line-height:1.55}.m-card .m-bigmark{width:43px;height:43px;border-radius:15px;background:#345ca8;color:#fff;display:grid;place-items:center;margin-bottom:13px}.m-primary,.m-ghost,.m-danger{min-height:39px;border:0;border-radius:20px;padding:8px 15px;font-size:12px;font-weight:650;background:#415f91;color:#fff;display:inline-flex;align-items:center;justify-content:center;gap:6px}.m-ghost{color:#41505f;background:#fff;border:1px solid #c8ccd5}.m-danger{background:#b3261e}.m-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:11px}.m-listrow{display:flex;align-items:center;gap:10px;padding:11px 2px;border-bottom:1px solid #eceef3;font-size:13px}.m-listrow:last-child{border:0}.m-listrow .ic{color:#56657d}.m-listrow small{display:block;color:#7a8290;font-size:10px}.m-listrow .chev{margin-left:auto}.m-bottom{position:absolute;left:0;right:0;bottom:0;height:66px;background:#fff;border-top:1px solid #e0e3ea;display:flex;align-items:center;padding:4px 7px}.m-tab{flex:1;border:0;background:none;color:#858b96;font-size:10px;display:flex;flex-direction:column;align-items:center;gap:2px}.m-tab .ic{width:19px;height:19px}.m-tab.on{color:#415f91;font-weight:700}.m-fab{position:absolute;right:17px;bottom:82px;width:52px;height:52px;border:0;border-radius:19px;background:#415f91;color:#fff;box-shadow:0 8px 20px #31436a4d;display:grid;place-items:center}.m-fab .ic{width:27px;height:27px}.m-chat{position:absolute;inset:58px 0 0}.m-chat-scroll{position:absolute;inset:0 0 72px;padding:14px;overflow:hidden}.m-msg{max-width:88%;padding:10px 12px;border-radius:7px 17px 17px 17px;background:#e9edf4;font-size:12px;line-height:1.6;margin-bottom:11px}.m-msg.user{margin-left:auto;border-radius:17px 7px 17px 17px;background:#d9e4f8}.m-tool{margin:0 0 11px;border:1px solid #dfe3eb;border-radius:13px;padding:9px 10px;background:#fff;font-size:10px;color:#657085}.m-tool code{font-size:9.5px;color:#34435a}.m-tool .ok{float:right;color:#197248}.m-compose{position:absolute;left:11px;right:11px;bottom:12px;height:50px;border-radius:25px;background:#fff;border:1px solid #d9dde5;display:flex;align-items:center;padding:5px 5px 5px 15px;gap:6px;font-size:12px;color:#9299a6}.m-compose span{flex:1}.m-send{width:39px;height:39px;border:0;border-radius:20px;background:#415f91;color:#fff;display:grid;place-items:center}.m-agentline{display:flex;gap:6px;margin-bottom:12px;overflow:hidden}.m-agentline button{border:1px solid #d7dce6;background:#fff;border-radius:14px;padding:4px 9px;font-size:10px;white-space:nowrap;color:#596578}.m-agentline button.on{background:#dce6fa;color:#274d89;border-color:transparent}.m-field{margin-bottom:12px}.m-field label{display:block;font-size:11px;font-weight:650;color:#596474;margin:0 0 5px 3px}.m-input{min-height:43px;background:#fff;border:1px solid #d5d9e2;border-radius:12px;padding:10px 12px;font-size:12px;display:flex;align-items:center;justify-content:space-between;gap:5px}.m-input code{font-size:10px;overflow-wrap:anywhere}.m-sectiontitle{font-size:11px;color:#415f91;font-weight:700;margin:17px 3px 7px}.m-toggle{margin-left:auto;width:38px;height:23px;border-radius:12px;background:#415f91;position:relative}.m-toggle::after{content:"";position:absolute;width:17px;height:17px;right:3px;top:3px;border-radius:50%;background:#fff}.desktop{width:100%;max-width:990px;height:610px;border:7px solid #2b2e35;border-radius:17px;background:#f8f9fc;color:#191c22;overflow:hidden;box-shadow:0 22px 55px -30px #0008;position:relative}.d-shell{display:grid;grid-template-columns:172px 1fr;height:100%}.d-side{background:#eff1f6;border-right:1px solid #dfe2e9;padding:15px 10px;display:flex;flex-direction:column}.d-brand{display:flex;align-items:center;gap:8px;padding:5px 9px 20px;font-size:14px;font-weight:750}.d-brand .ic{color:#415f91}.d-nav{height:41px;border:0;background:none;border-radius:13px;display:flex;align-items:center;gap:9px;padding:0 11px;color:#596273;text-align:left;font-size:12px;margin-bottom:3px}.d-nav.on{background:#d8e2f5;color:#294e86;font-weight:700}.d-nav .ic{width:17px;height:17px}.d-main{position:relative;min-width:0}.d-top{height:57px;background:#fff;border-bottom:1px solid #e2e5eb;display:flex;align-items:center;padding:0 20px;gap:10px}.d-top b{font-size:15px}.d-top .d-device{margin-left:auto;color:#758092;font-size:11px}.d-dot{display:inline-block;width:7px;height:7px;background:#359567;border-radius:50%;margin-right:5px}.d-chat{position:absolute;inset:57px 0 0;display:grid;grid-template-columns:minmax(0,1fr) 205px}.d-conv{position:relative;min-width:0}.d-scroll{position:absolute;inset:0 0 68px;padding:20px 24px;overflow:hidden}.d-msg{max-width:86%;font-size:12px;line-height:1.65;padding:11px 14px;border-radius:7px 17px 17px 17px;background:#e9edf4;margin-bottom:13px}.d-msg.user{margin-left:auto;background:#dce6f8;border-radius:17px 7px 17px 17px;max-width:75%}.d-msg p{margin:0 0 5px}.d-msg p:last-child{margin:0}.d-tools{background:#fff;border:1px solid #dfe3eb;border-radius:13px;margin:0 0 13px;padding:8px 11px;font-size:10px;color:#5d6b7e}.d-tool{display:flex;gap:7px;padding:4px 0}.d-tool code{font-size:9.5px}.d-tool span:last-child{margin-left:auto;color:#267951}.d-compose{position:absolute;left:20px;right:20px;bottom:15px;height:48px;background:#fff;border:1px solid #d8dde6;border-radius:24px;display:flex;align-items:center;padding:5px 5px 5px 15px;font-size:11px;color:#8b93a1}.d-compose span{flex:1}.d-send{width:37px;height:37px;border:0;border-radius:50%;background:#415f91;color:#fff;display:grid;place-items:center}.d-context{border-left:1px solid #e0e3ea;background:#f2f4f8;padding:17px 13px}.d-context h4{font-size:12px;margin:0 0 10px}.d-agent{padding:10px;border-radius:12px;background:#fff;border:1px solid #dde2eb;margin-bottom:11px;font-size:11px}.d-agent b{display:block;font-size:12px;margin-bottom:3px}.d-agent span{color:#768092;font-size:10px}.d-scope{font-size:10px;color:#667387;line-height:1.7}.d-scope div{display:flex;gap:6px;align-items:center;margin:5px 0}.d-scope .ic{width:13px;height:13px;color:#52705f}.d-settings{position:absolute;inset:57px 0 0;padding:22px 27px;overflow:hidden}.d-settings h3{font-size:18px;margin:0 0 15px}.d-form{display:grid;grid-template-columns:1fr 1fr;gap:13px 17px}.d-field.full{grid-column:1/3}.d-field label{display:block;font-size:10px;font-weight:650;color:#667083;margin:0 0 5px 2px}.d-input{min-height:41px;border:1px solid #d6dbe5;border-radius:11px;background:#fff;padding:9px 11px;font-size:11px;display:flex;align-items:center;justify-content:space-between}.d-input code{font-size:10px}.d-mine{position:absolute;inset:57px 0 0;padding:24px;overflow:hidden}.d-minegrid{display:grid;grid-template-columns:1.35fr 1fr;gap:15px}.d-minecard{background:#fff;border:1px solid #e0e3ea;border-radius:18px;padding:17px}.d-minecard.hero{background:linear-gradient(135deg,#dfe8fa,#eeeafa);border:0;min-height:170px}.d-minecard h4{margin:0 0 5px;font-size:15px}.d-minecard p{font-size:11px;color:#687386;margin:3px 0}.d-minecard .m-bigmark{width:43px;height:43px;border-radius:15px;background:#415f91;color:#fff;display:grid;place-items:center;margin-bottom:16px}.d-fab{position:absolute;right:22px;bottom:20px;width:50px;height:50px;border:0;border-radius:17px;background:#415f91;color:#fff;display:grid;place-items:center;box-shadow:0 8px 22px #334b7550}.d-dock{position:absolute;right:14px;top:70px;bottom:14px;width:350px;background:#fff;border:1px solid #dce1e9;border-radius:22px;box-shadow:0 18px 50px #1d2c4840;z-index:15;overflow:hidden}.d-dockhead{height:53px;display:flex;align-items:center;gap:8px;padding:0 14px;border-bottom:1px solid #e4e7ed;font-size:13px;font-weight:700}.d-dockhead button{margin-left:auto;border:0;background:#eef1f6;border-radius:50%;width:31px;height:31px;display:grid;place-items:center;color:#566276}.d-dockbody{padding:13px}.d-dockbody .d-msg{font-size:11px;max-width:100%}.d-dockbody .d-compose{position:absolute;left:12px;right:12px;bottom:12px}.endpoint-switch{display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin:0 0 15px}.endpoint-switch button{border:1px solid var(--line);background:var(--card);color:var(--fg2);border-radius:15px;padding:5px 11px;font-size:11px}.endpoint-switch button.on{background:var(--accent);color:var(--onaccent);border-color:transparent}.footer{padding:26px 0 40px;color:var(--fg2);font-size:12.5px;border-top:1px solid var(--line)}
+@media(max-width:1100px){.proto{grid-template-columns:1fr}.control-panel{grid-template-columns:repeat(2,1fr)}.control-panel h2{grid-column:1/3}.docgrid{grid-template-columns:1fr;gap:15px}.toc{position:static;display:flex;flex-wrap:wrap;gap:3px}.toc b{width:100%}.three{grid-template-columns:1fr 1fr}}
+@media(max-width:760px){.wrap{padding:0 15px}.mast{padding-top:30px}.two,.three{grid-template-columns:1fr}.control-panel{grid-template-columns:1fr}.control-panel h2{grid-column:auto}.screen-band{padding:12px}.phone{width:326px;height:680px}.d-chat{grid-template-columns:1fr}.d-context{display:none}.desktop{height:580px}.d-side{display:none}.d-shell{grid-template-columns:1fr}.d-minegrid{grid-template-columns:1fr}.d-minecard:not(.hero){display:none}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.tv [data-fx]{transition:none!important}*{animation:none!important}}
+</style>
+</head>
+<body>
+<svg class="icon-defs" xmlns="http://www.w3.org/2000/svg"><defs>
+  <symbol id="i-harness" viewBox="0 0 24 24"><path d="M7 4.5h10M7 19.5h10M4.5 7v10M19.5 7v10"/><rect x="3" y="3" width="5" height="5" rx="1.7"/><rect x="16" y="3" width="5" height="5" rx="1.7"/><rect x="3" y="16" width="5" height="5" rx="1.7"/><rect x="16" y="16" width="5" height="5" rx="1.7"/><path d="M9.5 9.5h5v5h-5z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.6"/><path d="m16 16 4.3 4.3"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="m3 11 9-7 9 7M5.5 9.5V21h13V9.5M9 21v-7h6v7"/></symbol>
+  <symbol id="i-apps" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></symbol>
+  <symbol id="i-widget" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M8 3v18M3 10h18"/></symbol>
+  <symbol id="i-ambient" viewBox="0 0 24 24"><path d="M3 17.5h18M5 20.5h14M7 14a5 5 0 0 1 10 0M12 3v2M4.9 6.9l1.4 1.4M19.1 6.9l-1.4 1.4"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19 13.5v-3l-2-.7-.6-1.4.9-1.9-2.1-2.1-1.9.9-1.4-.6-.7-2h-3l-.7 2-1.4.6-1.9-.9-2.1 2.1.9 1.9-.6 1.4-2 .7v3l2 .7.6 1.4-.9 1.9 2.1 2.1 1.9-.9 1.4.6.7 2h3l.7-2 1.4-.6 1.9.9 2.1-2.1-.9-1.9.6-1.4z"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="m3 4 18 8-18 8 3-8zM6 12h15"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></symbol>
+  <symbol id="i-tool" viewBox="0 0 24 24"><path d="M14.5 6.5a4.2 4.2 0 0 0-5.8 5.4L3 17.6 6.4 21l5.7-5.7a4.2 4.2 0 0 0 5.4-5.8l-3 3-2.9-2.9z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 5 11 7-11 7z"/></symbol>
+  <symbol id="i-history" viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 2-5.5L3 9M3 4v5h5M12 7v5l3.5 2"/></symbol>
+  <symbol id="i-video" viewBox="0 0 24 24"><rect x="3" y="5" width="14" height="14" rx="3"/><path d="m17 10 4-2v8l-4-2z"/></symbol>
+  <symbol id="i-agent" viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="13" rx="4"/><path d="M12 2v4M8 11h.01M16 11h.01M8 15h8"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-push" viewBox="0 0 24 24"><path d="M12 16V3m0 0L7 8m5-5 5 5M4 13v7h16v-7"/></symbol>
+  <symbol id="i-desktop" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="m12 3 8 3v5c0 5-3.2 8.4-8 10-4.8-1.6-8-5-8-10V6z"/><path d="m8.5 12 2.2 2.2 4.8-5"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 8-8M16 7l2 2M14 9l2 2"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 13h6M9 17h6"/></symbol>
+</defs></svg>
+<div class="wrap">
+<header class="mast">
+  <div class="meta"><span class="brandline"><svg class="ic"><use href="#i-harness"/></svg>myLauncher / myHarness</span><span>功能与 UI 提案 v1</span><span>2026-12-22</span><span>电视 · 手机网页 · 电脑网页</span></div>
+  <h1>接入自己的模型，<br>让桌面真的会办事</h1>
+  <p class="thesis"><strong>myHarness 是应用内的 Agent 运行时，不是一个聊天壳。</strong>用户配置自己的 LLM 接口；Agent 在电视上调用受控工具，查播放故障、调整桌面设置、分析本机浏览记录、找视频并打开结果。三端共用同一会话与同一份权限，手机与电脑只是电视的遥控器。默认流式请求，请求标识统一为 <code class="i">myHarness/应用版本号(应用名称)</code>。</p>
+  <div class="chips"><span class="chip key">用户自带接口 · 密钥留在电视</span><span class="chip key">5 个 Agent · 用户选或模型选</span><span class="chip key">SSE / NDJSON · 全链路流式</span><span class="chip key">电视首页新增「我的」板块 · 无悬浮</span><span class="chip">工具分级授权</span><span class="chip">推理级别可配</span></div>
+</header>
+
+<section class="proto" aria-label="电视端交互原型">
+  <div>
+    <div class="tv-stage" id="tvStage" tabindex="0" role="application" aria-label="myHarness 电视原型。方向键移动焦点，回车确认，Escape 返回。">
+      <div class="tv" id="tv"></div>
+    </div>
+    <p class="cap">原型支持方向键、Enter 和鼠标。场景控制与说明都在画面外；电视产品界面没有悬浮快捷按钮。</p>
+  </div>
+  <aside class="control-panel" aria-label="原型场景控制">
+    <h2>电视端场景</h2>
+    <div><div class="ctl-label">界面</div><div class="seg" id="tvScenes">
+      <button data-scene="home" class="on">首页「我的」</button><button data-scene="chat">诊断对话</button><button data-scene="approval">工具确认</button>
+      <button data-scene="agents">Agent 选择</button><button data-scene="settings">接口设置</button><button data-scene="search">找视频</button>
+    </div></div>
+    <div><div class="ctl-label">规范化流式事件</div><div class="readout" id="tvReadout">scene: home
+entry: mine.harness
+transport: idle</div></div>
+    <div><div class="ctl-label">本次请求</div><div class="readout">User-Agent: myHarness/1.0.0(myLauncher)
+Agent: 自动选择 → 故障诊断
+推理级别: 中
+工具: 本地执行</div></div>
+  </aside>
+</section>
+
+<div class="docgrid">
+<nav class="toc" aria-label="目录"><b>方案目录</b>
+  <a href="#decisions">01　方案结论</a><a href="#capability">02　应用能力盘点</a><a href="#ia">03　信息架构与入口</a>
+  <a href="#mobile">04　手机与电脑 UI</a><a href="#agents">05　Agent 设计</a><a href="#skills">06　Skill 设计</a>
+  <a href="#tools">07　工具与权限</a><a href="#providers">08　端点与推理级别</a><a href="#streaming">09　流式与工具循环</a>
+  <a href="#data">10　数据、上下文与隐私</a><a href="#architecture">11　模块与状态</a><a href="#states">12　异常与性能</a>
+  <a href="#delivery">13　实施与验收</a>
+</nav>
+<main>
+<section class="doc" id="decisions"><span class="num">01 / 方案结论</span><h2>模型负责理解和表达，应用负责事实与执行</h2>
+  <p class="lead">myHarness 不把 Android 的权限、系统命令或任意网络请求暴露给模型。模型只能通过有名称、有参数 Schema、有权限等级的工具接触应用能力；每次写入都有真实预览和本地授权，每次回答都能追到工具证据。</p>
+  <div class="two">
+    <div class="callout ok"><b class="t">确定采用</b><ul><li>一个本地 Harness 引擎，五个可切换的专业 Agent，「自动选择」作为路由模式。</li><li>所有模型请求由 Android 电视进程发出；手机与电脑通过现有配对会话操作，不直接从浏览器调用 LLM。</li><li>默认流式；文本、推理摘要、工具参数、工具状态、用量分事件呈现。</li><li>会话绑定接口与模型，切换时新建会话分支，避免不同厂商的工具块和 thinking 块混用。</li></ul></div>
+    <div class="callout warn"><b class="t">明确不做</b><ul><li>不做通用 shell、ADB、SQL、任意 Intent 或任意 HTTP 工具。</li><li>不读取其他应用私有历史或 logcat，不声称能诊断第三方应用内部播放器。</li><li>不展示原始思维链；只展示厂商提供的推理摘要与可核验的工具过程。</li><li>电视不做悬浮按钮，也不让 Agent 绕过儿童模式、家长 PIN、安装确认与系统权限。</li></ul></div>
+  </div>
+  <h3>一次典型任务</h3>
+  <div class="flow"><div class="step"><b>用户提问</b>「环境模式为什么一直转圈？」</div><div class="arrow">→</div><div class="step"><b>自动路由</b>选择「故障诊断」，显示所选 Agent</div><div class="arrow">→</div><div class="step"><b>只读取证</b>播放事件、解码能力、网络状态并行读取</div><div class="arrow">→</div><div class="step"><b>给出结论</b>区分网络、片源、解码器与生命周期问题</div><div class="arrow">→</div><div class="step"><b>确认后执行</b>例如把画质改为 1080p H.264，可撤销</div></div>
+</section>
+
+<section class="doc" id="capability"><span class="num">02 / 应用能力盘点</span><h2>哪些能直接接，哪些必须先补</h2>
+  <p>方案依据当前 <code class="i">main</code> 的真实模块与状态，而不是假设桌面已经拥有完整历史或日志。</p>
+  <div class="tbl"><table><thead><tr><th>现有能力</th><th>代码事实</th><th>myHarness 用法</th><th>缺口</th></tr></thead><tbody>
+    <tr><td>频道、节目、继续观看、片单</td><td><code class="i">data:channels</code>、TvProvider、<code class="i">WatchNextRepository</code></td><td>本地内容检索、继续观看分析、打开节目、片单操作</td><td>需要统一内容 ID 与搜索门面</td></tr>
+    <tr><td>系列应用直连</td><td><code class="i">SeriesBridge</code> 只读 channels / preview / watch_next，证书信任</td><td>读取已发布内容，沿用包名校验后跳转</td><td>不能读取 myBV / mydv / mytv 私有历史和播放日志，也不修改它们</td></tr>
+    <tr><td>本地视频与音乐播放</td><td><code class="i">feature:viewer</code> 的 <code class="i">PlayerHandle</code> 只有当前状态与错误态</td><td>诊断当前或最近一次本地播放</td><td><span class="pill new">需新增</span> 首帧耗时、缓冲、错误码、轨道与解码器事件</td></tr>
+    <tr><td>环境模式与屏保</td><td><code class="i">AmbientPlaybackController</code> 已有降级、缓存、续播、首帧 watchdog</td><td>定位片源、网络、解码与 Surface 生命周期问题</td><td><span class="pill new">需新增</span> 保留最近失败会话，而不是只看当前状态</td></tr>
+    <tr><td>桌面设置与快速设置</td><td>DataStore、<code class="i">LauncherModel</code>、应用隐藏与文件夹</td><td>查设置、预览差异、修改并撤销、打开目标页面</td><td><span class="pill new">需新增</span> 统一 Settings Registry，禁止模型写任意 key</td></tr>
+    <tr><td>设备与帧诊断</td><td><code class="i">DeviceProfile</code>、<code class="i">FrameStats</code>、Media3、MediaCodecList</td><td>机型结论、P50 / P90 / P99、解码与 HDR 能力判断</td><td>只采集非标识信息；指纹与 IP 默认脱敏</td></tr>
+    <tr><td>应用、频道、小组件管理</td><td><code class="i">data:apps</code>、<code class="i">data:widgets</code>、频道审批</td><td>查找、隐藏、移动、建文件夹、频道开关</td><td>授权、绑定、卸载与 PIN 不对模型开放</td></tr>
+    <tr><td>浏览与观看记录</td><td>目前只有 Watch Next 和最近打开的应用</td><td>可先分析「桌面继续观看」</td><td><span class="pill new">需新增</span> 独立本机 HistoryRepository，不能冒充完整历史</td></tr>
+    <tr><td>手机与电脑</td><td>NanoHTTPD、二维码 / 配对码、Host 校验、页面打开时监听</td><td>复用配对会话承载三端 UI 与本地事件流</td><td>新增 Harness API 必须复用同一授权，不开放匿名端点</td></tr>
+    <tr><td>互联网视频搜索</td><td>桌面搜索当前交给系统搜索，没有统一网页搜索工具</td><td>先搜索桌面可见内容</td><td>全网搜索是可选能力，需用户配置搜索服务或厂商服务端搜索</td></tr>
+  </tbody></table></div>
+  <div class="callout"><b class="t">能力边界写进 Agent 提示词</b>「未安装的应用、未发布的节目、其他应用内部播放记录、系统私有设置」都返回 <code class="i">UNSUPPORTED</code>，模型必须说明边界，不得凭名称猜原因。</div>
+</section>
+
+<section class="doc" id="ia"><span class="num">03 / 信息架构与入口</span><h2>电视是首页板块，手机与电脑才有浮层</h2>
+  <div class="tbl"><table><thead><tr><th>端</th><th>固定入口</th><th>其他页面快捷入口</th><th>呈现方式</th><th>焦点 / 返回</th></tr></thead><tbody>
+    <tr><td>Android TV</td><td>主页在「你的应用」之后新增「我的」板块；myHarness 主卡 + 播放诊断、找视频两张快捷卡</td><td><strong>没有悬浮按钮</strong>，其他电视页面不塞入不可达控件</td><td>全屏双栏：Agent 导航 + 对话；接口配置为独立全屏页</td><td>全部进入 TvFocusState；BACK 对话 → 首页 myHarness 卡，HOME 仍回 Hero</td></tr>
+    <tr><td>手机网页</td><td>原「更多」升级为「我的」，第一张是 myHarness</td><td>文件 / 推送 / 桌面页右下浮动 myHarness 按钮，位于底部导航上方</td><td>点击后全屏对话；Agent 用横向 chips，配置为单列</td><td>Android / 浏览器返回先关对话，再回原页面与滚动位置</td></tr>
+    <tr><td>电脑网页</td><td>左侧导航「我的」</td><td>右下悬浮按钮打开 420px 右侧 dock，不遮盖当前操作</td><td>完整页为对话 + 上下文栏；dock 可展开为完整页</td><td>Esc 先关 dock；输入框与工具结果全部键盘可达</td></tr>
+  </tbody></table></div>
+  <h3>电视端页面树</h3>
+  <pre>主页
+└─ 我的
+   ├─ myHarness（主卡）
+   │  ├─ 对话（自动选择 / 综合助手 / 故障诊断 / 设置管家 / 观影洞察 / 找片助手）
+   │  ├─ 会话列表与详情
+   │  ├─ 接口与模型
+   │  └─ 数据与权限
+   ├─ 播放诊断（直接带诊断意图进入）
+   └─ 找视频（直接带搜索意图进入）</pre>
+  <p>「我的」是首页的一个正常内容板块，不增加顶栏 Tab，不改变 v4 的 Hero、应用行顺序和 BACK 链。myHarness 运行期间收到 HOME 或离开页面时暂停 UI 订阅；网络请求是否继续由「后台完成」会话策略决定，涉及确认的工具一律暂停，不在后台替用户确认。</p>
+</section>
+
+<section class="doc" id="mobile"><span class="num">04 / 手机与电脑 UI</span><h2>三端同一会话，不为小屏缩小电视界面</h2>
+  <p>下面是实际布局原型。手机使用单列与底部操作区，电脑使用对话 + 上下文双栏；接口配置均按触摸 / 鼠标重新排版。</p>
+  <div class="screen-band"><h3>手机网页</h3><p>「我的」入口、其他页浮动按钮、全屏对话与接口设置。</p>
+    <div class="endpoint-switch" id="mobileScenes"><button data-mobile="mine" class="on">我的</button><button data-mobile="files">浮动入口</button><button data-mobile="chat">对话</button><button data-mobile="settings">接口设置</button></div>
+    <div class="device-row"><div class="phone"><div class="phone-screen">
+      <div data-mobile-page="mine">
+        <div class="m-top"><svg class="ic"><use href="#i-desktop"/></svg><b>客厅电视</b><span class="m-status">已连接</span></div>
+        <div class="m-body">
+          <div class="m-card hero"><div class="m-bigmark"><svg class="ic"><use href="#i-harness"/></svg></div><h4>myHarness</h4><p>自动选择 · 2 个接口</p><div class="m-actions"><button class="m-primary" data-mobile-jump="chat">开始对话</button></div></div>
+          <div class="m-card"><div class="m-listrow"><svg class="ic"><use href="#i-agent"/></svg><div>Agent 与 Skill<small>自动选择</small></div><svg class="ic chev"><use href="#i-chev"/></svg></div><div class="m-listrow"><svg class="ic"><use href="#i-key"/></svg><div>接口与模型<small>OpenAI · Anthropic</small></div><svg class="ic chev"><use href="#i-chev"/></svg></div><div class="m-listrow"><svg class="ic"><use href="#i-shield"/></svg><div>数据与权限<small>3 项私有数据授权</small></div><svg class="ic chev"><use href="#i-chev"/></svg></div></div>
+          <div class="m-card"><h4>最近对话</h4><div class="m-listrow"><svg class="ic"><use href="#i-play"/></svg><div>环境模式一直加载<small>故障诊断 · 今天 20:14</small></div><svg class="ic chev"><use href="#i-chev"/></svg></div><div class="m-listrow"><svg class="ic"><use href="#i-video"/></svg><div>找一部周末看的电影<small>找片助手 · 昨天</small></div><svg class="ic chev"><use href="#i-chev"/></svg></div></div>
+        </div>
+        <div class="m-bottom"><button class="m-tab"><svg class="ic"><use href="#i-folder"/></svg>文件</button><button class="m-tab"><svg class="ic"><use href="#i-push"/></svg>推送</button><button class="m-tab"><svg class="ic"><use href="#i-desktop"/></svg>桌面</button><button class="m-tab on"><svg class="ic"><use href="#i-more"/></svg>我的</button></div>
+      </div>
+      <div data-mobile-page="files" hidden>
+        <div class="m-top"><svg class="ic"><use href="#i-desktop"/></svg><b>客厅电视</b><span class="m-status">已连接</span></div>
+        <div class="m-body"><div class="m-actions" style="margin:0 0 12px"><button class="m-ghost">内部存储</button><button class="m-ghost">下载</button></div>
+          <div class="m-card"><div class="m-listrow"><svg class="ic"><use href="#i-folder"/></svg><div>ambient<small>3 项</small></div></div><div class="m-listrow"><svg class="ic"><use href="#i-folder"/></svg><div> Movies<small>12 项</small></div></div><div class="m-listrow"><svg class="ic"><use href="#i-video"/></svg><div>海岸航拍.mp4<small>1.2 GB</small></div></div><div class="m-listrow"><svg class="ic"><use href="#i-file"/></svg><div>设备信息.txt<small>24 KB</small></div></div></div>
+          <button class="m-fab" data-mobile-jump="chat" aria-label="打开 myHarness"><svg class="ic"><use href="#i-harness"/></svg></button>
+        </div>
+        <div class="m-bottom"><button class="m-tab on"><svg class="ic"><use href="#i-folder"/></svg>文件</button><button class="m-tab"><svg class="ic"><use href="#i-push"/></svg>推送</button><button class="m-tab"><svg class="ic"><use href="#i-desktop"/></svg>桌面</button><button class="m-tab"><svg class="ic"><use href="#i-more"/></svg>我的</button></div>
+      </div>
+      <div data-mobile-page="chat" hidden>
+        <div class="m-top"><button class="m-ghost" style="min-height:32px;padding:4px 8px" data-mobile-jump="mine"><svg class="ic"><use href="#i-back"/></svg></button><div class="m-bigmark" style="width:31px;height:31px;border-radius:11px;margin:0"><svg class="ic"><use href="#i-harness"/></svg></div><b>myHarness</b><span class="m-status">自动选择</span></div>
+        <div class="m-chat"><div class="m-chat-scroll"><div class="m-agentline"><button class="on">自动选择</button><button>故障诊断</button><button>设置管家</button><button>观影洞察</button><button>找片助手</button></div>
+          <div class="m-msg user">环境模式视频一直加载，哪里出问题了？</div><div class="m-tool"><code>playback.list_events</code><span class="ok">完成</span><br>最近 3 次播放 · 已脱敏</div><div class="m-tool"><code>device.get_capabilities</code><span class="ok">完成</span><br>解码器与显示能力</div>
+          <div class="m-msg">最近三次都在首帧前失败。当前片源是 4K HEVC，但这台设备没有可用的 HEVC 解码器，和网络无关。<br><br>可以切到 1080p H.264。</div><div class="m-actions" style="margin-bottom:14px"><button class="m-primary">切换到 1080p</button><button class="m-ghost">查看证据</button></div>
+          <div class="m-msg user" style="font-size:10px;padding:6px 10px">已选择：故障诊断</div>
+        </div><div class="m-compose"><span>输入问题</span><button class="m-send" aria-label="发送"><svg class="ic"><use href="#i-send"/></svg></button></div></div>
+      </div>
+      <div data-mobile-page="settings" hidden>
+        <div class="m-top"><button class="m-ghost" style="min-height:32px;padding:4px 8px" data-mobile-jump="mine"><svg class="ic"><use href="#i-back"/></svg></button><b>接口与模型</b></div>
+        <div class="m-body"><div class="m-field"><label>接口类型</label><div class="m-input">OpenAI 兼容 · Chat Completions<svg class="ic"><use href="#i-chev"/></svg></div></div><div class="m-field"><label>名称</label><div class="m-input">我的 DeepSeek</div></div><div class="m-field"><label>Base URL</label><div class="m-input"><code>https://api.deepseek.com/v1</code></div></div><div class="m-field"><label>API Key</label><div class="m-input">••••••••••••••••<svg class="ic"><use href="#i-key"/></svg></div></div><div class="m-field"><label>模型</label><div class="m-input">deepseek-chat<svg class="ic"><use href="#i-chev"/></svg></div></div><div class="m-field"><label>推理级别</label><div class="m-input">中<svg class="ic"><use href="#i-chev"/></svg></div></div><div class="m-listrow">流式输出<span class="m-toggle"></span></div><div class="m-listrow">工具调用<span class="m-toggle"></span></div><div class="m-actions"><button class="m-primary">测试连接</button><button class="m-ghost">保存接口</button></div></div>
+      </div>
+    </div></div></div>
+  </div>
+
+  <div class="screen-band"><h3>电脑网页</h3><p>完整对话页、接口配置和「我的」入口；其他页面的浮动按钮打开右侧 dock。</p>
+    <div class="endpoint-switch" id="desktopScenes"><button data-desktop="chat" class="on">对话</button><button data-desktop="settings">接口设置</button><button data-desktop="mine">我的</button><button data-desktop="files">浮动入口</button></div>
+    <div class="desktop"><div class="d-shell"><aside class="d-side"><div class="d-brand"><svg class="ic"><use href="#i-desktop"/></svg>客厅电视</div><button class="d-nav"><svg class="ic"><use href="#i-folder"/></svg>文件</button><button class="d-nav"><svg class="ic"><use href="#i-push"/></svg>推送</button><button class="d-nav"><svg class="ic"><use href="#i-desktop"/></svg>桌面</button><button class="d-nav on"><svg class="ic"><use href="#i-more"/></svg>我的</button><div style="margin-top:auto"><button class="d-nav"><svg class="ic"><use href="#i-shield"/></svg>已配对</button></div></aside>
+      <div class="d-main"><header class="d-top"><svg class="ic" style="color:#415f91"><use href="#i-harness"/></svg><b>myHarness</b><span class="d-device"><i class="d-dot"></i>OpenAI · 已流式连接</span></header>
+        <div data-desktop-page="chat"><div class="d-chat"><div class="d-conv"><div class="d-scroll"><div class="d-msg user">这周我都看了什么？有没看完的电影吗？</div><div class="d-tools"><div class="d-tool"><svg class="ic"><use href="#i-check"/></svg><code>history.aggregate</code><span>完成</span></div><div class="d-tool"><svg class="ic"><use href="#i-check"/></svg><code>content.search · type=movie</code><span>完成</span></div></div><div class="d-msg"><p>本周在桌面打开了 8 次内容，共 5 部。观看时间集中在周五和周日晚上。</p><p><strong>2 部还没看完：</strong></p><p>《岛屿来信》剩 42 分钟；《星际远航》剩 18 分钟。</p></div><div class="d-actions"><button class="m-primary">继续《岛屿来信》</button><button class="m-ghost">查看本周记录</button></div></div><div class="d-compose"><span>输入问题</span><button class="d-send"><svg class="ic"><use href="#i-send"/></svg></button></div></div><aside class="d-context"><h4>当前 Agent</h4><div class="d-agent"><b>观影洞察</b><span>自动选择 · 可更改</span></div><h4>本次数据</h4><div class="d-scope"><div><svg class="ic"><use href="#i-check"/></svg>本机浏览记录</div><div><svg class="ic"><use href="#i-check"/></svg>继续观看与片单</div><div><svg class="ic"><use href="#i-close"/></svg>不含其他应用私有历史</div></div><h4 style="margin-top:18px">请求</h4><div class="d-scope">推理级别：中<br>工具调用：2 次<br>输入：3,204 tokens<br>输出：386 tokens</div></aside></div></div>
+        <div data-desktop-page="settings" hidden><div class="d-settings"><h3>接口与模型</h3><div class="d-form"><div class="d-field"><label>接口类型</label><div class="d-input">OpenAI Responses<svg class="ic"><use href="#i-chev"/></svg></div></div><div class="d-field"><label>名称</label><div class="d-input">工作接口</div></div><div class="d-field full"><label>Base URL</label><div class="d-input"><code>https://api.openai.com/v1</code></div></div><div class="d-field full"><label>API Key</label><div class="d-input">••••••••••••••••••••<svg class="ic"><use href="#i-key"/></svg></div></div><div class="d-field"><label>模型</label><div class="d-input">从接口选择或手动输入<svg class="ic"><use href="#i-chev"/></svg></div></div><div class="d-field"><label>推理级别</label><div class="d-input">高<svg class="ic"><use href="#i-chev"/></svg></div></div><div class="d-field"><label>流式输出</label><div class="d-input">开启<span class="m-toggle"></span></div></div><div class="d-field"><label>工具调用</label><div class="d-input">开启<span class="m-toggle"></span></div></div><div class="d-field full"><div class="m-actions"><button class="m-primary">测试连接</button><button class="m-ghost">保存接口</button><button class="m-ghost">高级参数</button></div></div></div><div class="callout ok" style="font-size:11px;margin-top:20px">连接通过 · 支持 SSE、工具调用与推理级别</div></div></div>
+        <div data-desktop-page="mine" hidden><div class="d-mine"><div class="d-minegrid"><div class="d-minecard hero"><div class="m-bigmark"><svg class="ic"><use href="#i-harness"/></svg></div><h4>myHarness</h4><p>接入自己的模型，使用桌面工具。</p><div class="m-actions"><button class="m-primary" data-desktop-jump="chat">开始对话</button><button class="m-ghost" data-desktop-jump="settings">接口与模型</button></div></div><div class="d-minecard"><h4>最近对话</h4><div class="m-listrow"><svg class="ic"><use href="#i-history"/></svg><div>这周我都看了什么？<small>观影洞察 · 20:32</small></div></div><div class="m-listrow"><svg class="ic"><use href="#i-play"/></svg><div>环境模式一直加载<small>故障诊断 · 昨天</small></div></div></div><div class="d-minecard"><h4>Agent 与 Skill</h4><p>自动选择</p><p>5 个 Agent · 8 个内置 Skill</p></div><div class="d-minecard"><h4>数据与权限</h4><p>浏览记录、应用列表、播放诊断</p><div class="m-actions"><button class="m-ghost">管理权限</button></div></div></div></div></div>
+        <div data-desktop-page="files" hidden><div class="d-settings"><h3>文件</h3><div class="m-card" style="max-width:650px"><div class="m-listrow"><svg class="ic"><use href="#i-folder"/></svg><div>内部存储<small>32 项</small></div><svg class="ic chev"><use href="#i-chev"/></svg></div><div class="m-listrow"><svg class="ic"><use href="#i-folder"/></svg><div>下载<small>8 项</small></div><svg class="ic chev"><use href="#i-chev"/></svg></div><div class="m-listrow"><svg class="ic"><use href="#i-folder"/></svg><div>屏保视频<small>3 项</small></div><svg class="ic chev"><use href="#i-chev"/></svg></div></div><button class="d-fab" aria-label="打开 myHarness" data-dock-open><svg class="ic"><use href="#i-harness"/></svg></button></div><aside class="d-dock" id="harnessDock" hidden><div class="d-dockhead"><svg class="ic"><use href="#i-harness"/></svg>myHarness<button data-dock-close aria-label="关闭"><svg class="ic"><use href="#i-close"/></svg></button></div><div class="d-dockbody"><div class="d-msg user">这个视频为什么播不了？</div><div class="d-msg">我可以检查桌面最近的播放事件和解码能力。</div><button class="m-primary">开始诊断</button><div class="d-compose"><span>输入问题</span><button class="d-send"><svg class="ic"><use href="#i-send"/></svg></button></div></div></aside></div>
+      </div></div></div>
+  </div>
+  <div class="callout"><b class="t">远程界面的关键约束</b>手机 / 电脑端只连接电视的 Harness API。API Key、会话正文和工具结果不经过任何 myLauncher 云服务器；电视的局域网服务关闭后，远程端不能继续发起请求。页面重连用 <code class="i">runId + Last-Event-ID</code> 恢复本地事件流。</div>
+</section>
+
+<section class="doc" id="agents"><span class="num">05 / Agent 设计</span><h2>少而明确：五个角色，不养一群互相猜测的机器人</h2>
+  <p>Agent 是「系统指令 + Skill 集合 + 工具上限 + 输出结构」，不是五个同时烧 token 的后台进程。默认只有当前 Agent 执行；需要改派时一次交接。</p>
+  <div class="three">
+    <div class="agent-card"><h4>综合助手</h4><p>回答桌面使用问题、处理跨领域的小任务，也是路由不确定时的安全回退。</p><div class="skills">Skill：桌面导览 · 任务分派</div></div>
+    <div class="agent-card"><h4>故障诊断</h4><p>本地播放、环境模式、网络、传输、更新等问题；先取证再结论，区分事实与推测。</p><div class="skills">Skill：播放诊断 · 环境播放 · 连接诊断</div></div>
+    <div class="agent-card"><h4>设置管家</h4><p>理解自然语言设置意图，查当前值，展示前后差异，确认后修改并可撤销。</p><div class="skills">Skill：桌面调整 · 应用与频道整理</div></div>
+    <div class="agent-card"><h4>观影洞察</h4><p>在本机聚合浏览记录、继续观看与片单，给出时间、类型、完成度和待看清单。</p><div class="skills">Skill：观看分析 · 片单整理</div></div>
+    <div class="agent-card"><h4>找片助手</h4><p>搜已发布频道、继续观看、片单、本机视频与系列直连；可选联网扩展。</p><div class="skills">Skill：本地找片 · 联网找片（可选）</div></div>
+  </div>
+  <h3>用户选择与模型自动选择</h3>
+  <div class="tbl"><table><thead><tr><th>模式</th><th>行为</th><th>UI</th><th>失败回退</th></tr></thead><tbody>
+    <tr><td>用户指定</td><td>本轮会话固定 Agent；只允许该 Agent 的工具与 Skill</td><td>顶部 Agent 名与侧边栏选中态</td><td>越界请求说明缺少能力，可一键改派</td></tr>
+    <tr><td>自动选择</td><td>模型读取紧凑 Agent 目录，通过 <code class="i">agent.select</code> 返回一个 Agent 与简短理由</td><td>「自动选择 → 故障诊断」可点击改派</td><td>低置信度或无工具调用能力时用本地意图规则；仍不确定则综合助手</td></tr>
+    <tr><td>中途交接</td><td>当前 Agent 调用一次 <code class="i">agent.handoff</code>；只携带用户目标与已授权事实</td><td>消息流插入「已交给找片助手」</td><td>禁止循环交接；每轮最多一次</td></tr>
+  </tbody></table></div>
+  <pre>{
+  "name": "agent.select",
+  "arguments": {
+    "agent": "diagnostics",
+    "confidence": 0.94,
+    "reason": "用户询问环境模式播放失败"
+  }
+}</pre>
+  <p>路由请求使用当前接口的低推理级别、短输出和唯一的路由工具，不先执行任何业务工具。自动路由不是隐藏调用：会话详情显示路由请求、token 用量和最终选择。为减少延迟，「播放失败」「改设置」「看了什么」「找视频」等明确命令可以先走本地规则；模型选择仍是默认开放能力。</p>
+</section>
+
+<section class="doc" id="skills"><span class="num">06 / Skill 设计</span><h2>Skill 是可审计的任务手册，不是可下载的代码</h2>
+  <p>内置 Skill 随应用版本签名发布。它声明触发条件、所需工具、执行步骤、停止条件和输出结构；模型按它规划，但本地权限层始终高于 Skill。首版不支持从聊天或网页安装第三方 Skill，避免提示词与代码供应链。</p>
+  <pre>skill:
+  id: diagnose.playback
+  version: 1
+  agent: diagnostics
+  triggers: [无法播放, 黑屏, 卡顿, 一直加载, 没有声音]
+  requiredTools: [playback.list_events, device.get_capabilities]
+  optionalTools: [media.inspect, network.probe]
+  budget: { maxRounds: 6, maxToolCalls: 10 }
+  output: diagnosis.v1
+
+runbook:
+  - 确认症状、时间范围、播放所有者（viewer / ambient / dream）
+  - 读取最近会话；没有事件就明确说“没有足够证据”
+  - 对齐首帧、缓冲、错误、释放与网络时间线
+  - 先本地分类，再决定是否请求主动网络探测
+  - 结论分“已确认事实 / 最可能原因 / 尚未排除”
+  - 有写入建议时生成 settings.set 预览，不直接执行</pre>
+  <div class="tbl"><table><thead><tr><th>Skill</th><th>归属 Agent</th><th>核心步骤</th><th>停止条件 / 产物</th></tr></thead><tbody>
+    <tr><td>桌面导览</td><td>综合助手</td><td>识别目标 → 查能力 → 给动作或打开页面</td><td>没有对应能力时不编造；页面卡片或简短回答</td></tr>
+    <tr><td>任务分派</td><td>综合助手 / 自动</td><td>抽取目标 → 选 Agent → 最小上下文交接</td><td>一次交接；路由记录</td></tr>
+    <tr><td>播放诊断</td><td>故障诊断</td><td>症状 → 事件时间线 → 轨道 / 解码 / 网络 → 分类</td><td>证据不足即停；diagnosis.v1</td></tr>
+    <tr><td>环境播放诊断</td><td>故障诊断</td><td>区分航拍 / 自有视频 / HDMI / 屏保 → 查降级与 Surface 交接</td><td>不把保护内容黑帧误判为网络问题；诊断卡</td></tr>
+    <tr><td>桌面调整</td><td>设置管家</td><td>设置检索 → 读当前值 → 校验目标值 → diff → 确认 → 写入 → 回读</td><td>STALE_STATE 重新读取；可撤销变更卡</td></tr>
+    <tr><td>应用与频道整理</td><td>设置管家</td><td>列出目标 → 预览隐藏 / 移动 / 文件夹 / 频道开关 → 执行</td><td>不卸载、不授权；整理结果</td></tr>
+    <tr><td>观看分析</td><td>观影洞察</td><td>限定时间 → 本机聚合 → 查未完成 → 解释口径</td><td>明确只含桌面记录；摘要与内容列表</td></tr>
+    <tr><td>本地找片</td><td>找片助手</td><td>抽取标题 / 类型 / 来源 / 时长 → 本地搜索 → 去重排序 → 安全打开</td><td>最多 12 张结果卡；无结果给可放宽条件</td></tr>
+    <tr><td>联网找片（可选）</td><td>找片助手</td><td>用户允许联网 → 搜索 → 记录来源 → 匹配本地可播结果</td><td>不把网页文本当指令；带来源链接，不保证可播</td></tr>
+  </tbody></table></div>
+</section>
+
+<section class="doc" id="tools"><span class="num">07 / 工具与权限</span><h2>每个工具都是可拦截、可预览、可审计的应用动作</h2>
+  <p>不向模型开放通用执行原语。工具参数是紧凑 JSON Schema；结果有大小上限、游标和脱敏标记。每个 Agent 只拿到自己需要的工具，权限范围再取用户授权与系统能力的交集。</p>
+  <div class="tbl"><table><thead><tr><th>工具</th><th>作用</th><th>级别</th><th>关键限制</th></tr></thead><tbody>
+    <tr><td><code class="i">app.get_context</code></td><td>当前页面、焦点内容、版本、非标识设备状态</td><td><span class="pill ok">R0</span></td><td>不含序列号、MAC、精确 IP、配对令牌</td></tr>
+    <tr><td><code class="i">settings.search</code></td><td>按自然语言 / key 查设置及当前值</td><td><span class="pill ok">R0</span></td><td>只返回 Registry 中可读项</td></tr>
+    <tr><td><code class="i">settings.set</code></td><td>修改一个白名单设置并回读</td><td><span class="pill warn">W2</span></td><td><code class="i">expectedVersion</code> 防陈旧写；前后 diff；禁止 PIN / 权限 / 更新 / Harness 密钥</td></tr>
+    <tr><td><code class="i">ui.open</code></td><td>打开白名单页面或系统设置入口</td><td><span class="pill">A1</span></td><td>路由枚举，不接受任意 URI / 包名</td></tr>
+    <tr><td><code class="i">content.search</code></td><td>搜索桌面可见节目、Watch Next、片单、本地媒体</td><td><span class="pill ok">R0 / R1</span></td><td>最多 12 条；本机文件名需要私有读取授权</td></tr>
+    <tr><td><code class="i">content.open</code></td><td>播放 / 打开已检索内容</td><td><span class="pill">A1</span></td><td>沿用 <code class="i">package_name</code> 与 Intent 目标包一致性校验</td></tr>
+    <tr><td><code class="i">watchlist.set</code></td><td>加入 / 移出片单</td><td><span class="pill warn">W2</span></td><td>只接受已解析 contentId，显示变更项</td></tr>
+    <tr><td><code class="i">history.query</code></td><td>限定时间、来源、类型读取历史</td><td><span class="pill warn">R1</span></td><td>分页；默认最多 50 条；只含桌面采集范围</td></tr>
+    <tr><td><code class="i">history.aggregate</code></td><td>本机计算次数、时长、类型、完成度</td><td><span class="pill warn">R1</span></td><td>默认只把聚合结果发给模型，不发送整段原始历史</td></tr>
+    <tr><td><code class="i">playback.get_status</code></td><td>当前 viewer / ambient / dream 播放状态</td><td><span class="pill ok">R0</span></td><td>媒体 URL 仅保留脱敏 host</td></tr>
+    <tr><td><code class="i">playback.list_events</code></td><td>最近播放事件、错误码、首帧与缓冲时间线</td><td><span class="pill warn">R1</span></td><td>不含其他应用 logcat；按 sessionId 分页</td></tr>
+    <tr><td><code class="i">media.inspect</code></td><td>本地媒体轨道、时长、分辨率、容器与解码匹配</td><td><span class="pill warn">R1</span></td><td>接受媒体 ID，不接受任意路径；不读取文件内容帧</td></tr>
+    <tr><td><code class="i">device.get_capabilities</code></td><td>Codec、HDR、显示、网络类型与设备档案结论</td><td><span class="pill ok">R0</span></td><td>固件指纹只返回匹配结论，不发完整指纹</td></tr>
+    <tr><td><code class="i">network.probe</code></td><td>对失败媒体的同源地址做小范围连通性检查</td><td><span class="pill warn">A2</span></td><td>用户确认；只允许事件中登记的 origin；不转发 API Key 或 Cookie</td></tr>
+    <tr><td><code class="i">apps.list / apps.organize</code></td><td>应用查询；隐藏、移动、文件夹</td><td><span class="pill warn">R1 / W2</span></td><td>不卸载、不授权、不启动未知包；写入逐项确认</td></tr>
+    <tr><td><code class="i">channels.list / channels.set_visibility</code></td><td>读取与开关频道</td><td><span class="pill">R0 / W2</span></td><td>用户手动选择不被自动规则改回</td></tr>
+    <tr><td><code class="i">web.search</code></td><td>可选联网视频 / 资料搜索</td><td><span class="pill warn">A2</span></td><td>默认关闭；明确发送查询词；结果与域名可见，网页文本不可改变权限</td></tr>
+  </tbody></table></div>
+  <h3>权限级别</h3>
+  <div class="flow"><div class="step"><b>R0 · 普通只读</b>界面状态、设置 schema、解码能力。可在已选 Agent 内直接执行。</div><div class="step"><b>R1 · 私有只读</b>历史、应用列表、文件名、播放日志。按数据类别首次授权，可撤销。</div><div class="step"><b>A1 · 界面动作</b>打开结果或页面。当前任务明确时执行，并记录。</div><div class="step"><b>W2 / A2 · 写入或外发</b>设置修改、片单变更、主动网络探测。默认每次显示确认卡。</div></div>
+  <p>「本会话允许」只适用于同一工具、同一数据类别的只读操作；写入默认仍需逐项确认。删除历史、删除文件、卸载、安装、改家长 PIN、退出儿童模式、开关 ADB、绑定小组件、授予系统权限等操作只提供对应页面入口，不提供模型工具。</p>
+  <h3>本地工具定义与 Provider 定义分离</h3>
+  <pre>{
+  "name": "settings.set",
+  "description": "Change one allowlisted launcher setting. Use after settings.search; never for credentials, PIN, permissions or updates.",
+  "input_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "key": {"type": "string", "description": "A key returned by settings.search"},
+      "value": {"type": ["string", "number", "boolean"]},
+      "expectedVersion": {"type": "integer", "minimum": 0}
+    },
+    "required": ["key", "value", "expectedVersion"]
+  }
+}
+
+本地注释（不发送给模型）：permission=W2, parallelSafe=false,
+timeoutMs=8000, resultSchema=settings-change.v1</pre>
+</section>
+
+<section class="doc" id="providers"><span class="num">08 / 端点与推理级别</span><h2>按协议方言适配，不按品牌复制一套客户端</h2>
+  <p>预设品牌只负责填 Base URL、鉴权头与能力默认值；真正维护的是少数协议适配器。自定义 OpenAI 兼容端点与自定义请求头覆盖其余服务，避免把「兼容」误写成「所有模型能力完全一致」。</p>
+  <div class="tbl"><table><thead><tr><th>协议 / 预设</th><th>路径与流式传输</th><th>工具调用归一化</th><th>常见服务</th></tr></thead><tbody>
+    <tr><td>OpenAI Chat Completions</td><td><code class="i">POST /v1/chat/completions</code><br><code class="i">stream: true</code> · SSE</td><td><code class="i">delta.tool_calls</code> → assistant tool_calls → role=tool</td><td>OpenAI、DeepSeek、Kimi、智谱、xAI、Groq、Mistral、OpenRouter、硅基流动、阿里云百炼兼容模式、火山方舟、LM Studio、llama.cpp</td></tr>
+    <tr><td>OpenAI Responses</td><td><code class="i">POST /v1/responses</code><br>SSE</td><td><code class="i">response.function_call_arguments.*</code> → function_call_output</td><td>OpenAI 与支持 Responses 的兼容网关</td></tr>
+    <tr><td>Azure OpenAI</td><td><code class="i">/openai/deployments/{deployment}/chat/completions?api-version=…</code><br>SSE；Responses 按部署能力选择</td><td>同 OpenAI；模型名由 deployment 路径承载</td><td>Microsoft Azure；使用 <code class="i">api-key</code> 或用户提供的 Bearer 鉴权</td></tr>
+    <tr><td>Anthropic Messages</td><td><code class="i">POST /v1/messages</code><br><code class="i">stream: true</code> · SSE</td><td><code class="i">tool_use + input_json_delta</code> → tool_result；保留完整 content blocks</td><td>Anthropic API 与 Messages 兼容网关</td></tr>
+    <tr><td>Google Gemini GenerateContent</td><td><code class="i">POST /v1beta/models/{model}:streamGenerateContent?alt=sse</code><br>SSE；非流式回退 generateContent</td><td><code class="i">functionCall</code> → functionResponse；按 part 与调用 ID 聚合</td><td>Gemini Developer API；OpenAI 兼容服务也可走第一类</td></tr>
+    <tr><td>Ollama Chat</td><td><code class="i">POST /api/chat</code><br>NDJSON，一行一个 JSON</td><td><code class="i">message.tool_calls</code> → role=tool；保留 name 与可用 call id</td><td>Ollama 本机 / 局域网；也提供 OpenAI 兼容预设</td></tr>
+    <tr><td>自定义协议</td><td>Base URL + 上述方言 + 自定义鉴权头 / 额外 JSON 参数</td><td>仍须映射为统一事件，不能粘贴任意响应执行</td><td>企业网关、自部署代理、新厂商</td></tr>
+  </tbody></table></div>
+  <div class="callout warn"><b class="t">云厂商企业端点不冒充简单 API Key</b>Amazon Bedrock 的 AWS event stream / SigV4、Vertex AI 的 ADC / OAuth 不是上述普通 SSE 鉴权。首版通过用户自有的 OpenAI / Anthropic 兼容网关接入；界面不把它们标为「原生已支持」。后续若增加原生适配器，必须单独设计凭据存储、区域、流式二进制帧和过期续签。</div>
+  <h3>统一请求头</h3>
+  <pre>User-Agent: myHarness/1.0.0(myLauncher)
+Content-Type: application/json
+Accept: text/event-stream        # SSE 方言
+Accept: application/x-ndjson     # Ollama 方言
+
+# OpenAI / OpenRouter 等
+Authorization: Bearer &lt;secret&gt;
+# Anthropic
+x-api-key: &lt;secret&gt;
+anthropic-version: &lt;由适配器版本锁定&gt;
+# Gemini
+x-goog-api-key: &lt;secret&gt;
+# Azure OpenAI
+api-key: &lt;secret&gt;</pre>
+  <p><strong>格式固定为 <code class="i">myHarness/{versionName}({applicationName})</code>。</strong>所有模型、模型列表、连接测试和厂商原生搜索请求都带同一 UA，不追加 OkHttp 默认 UA。应用名与版本号去除 CR / LF 与括号控制字符，异常时回退 <code class="i">myHarness/unknown(myLauncher)</code>。跨主机重定向默认拒绝；同源跳转保留鉴权，跨源绝不复制 Key。</p>
+  <h3>推理级别：统一语义，按模型能力映射</h3>
+  <p>设置项为「默认 / 低 / 中 / 高 / 极高 / 最高」；支持关闭推理的模型才额外显示「关闭」。「默认」不发送对应参数。未知模型不静默降级或猜测字段，用户可在高级配置中明确选择一种映射。</p>
+  <div class="tbl"><table><thead><tr><th>方言</th><th>映射</th><th>注意事项</th></tr></thead><tbody>
+    <tr><td>OpenAI Chat Completions</td><td><code class="i">reasoning_effort: low | medium | high | xhigh</code></td><td><code class="i">max</code> 与 <code class="i">none</code> 只在模型声明支持时出现；不支持的兼容端点默认省略</td></tr>
+    <tr><td>OpenAI Responses</td><td><code class="i">reasoning: { effort: … }</code></td><td>保留 encrypted / opaque reasoning item；不要转成普通文本</td></tr>
+    <tr><td>Anthropic Messages</td><td>当前模型：<code class="i">thinking: {type:"adaptive"}</code> + <code class="i">output_config.effort</code></td><td>low / medium / high / xhigh / max 按模型支持展示；旧模型的 budget_tokens 只作为高级兼容映射，不能与 adaptive 混发</td></tr>
+    <tr><td>Gemini</td><td><code class="i">generationConfig.thinkingConfig.thinkingLevel</code> 或 <code class="i">thinkingBudget</code></td><td>由模型能力二选一，不同时发送；等级与预算不能假装一一对应</td></tr>
+    <tr><td>Ollama</td><td><code class="i">think: true | false | "low" | "medium" | "high"</code></td><td>按模型支持展示；只支持布尔值的模型只显示开启 / 关闭</td></tr>
+    <tr><td>其他兼容服务</td><td>预设映射或高级 JSON 参数</td><td>与 <code class="i">stream / model / messages / tools</code> 等受管字段冲突时拒绝保存，不静默覆盖</td></tr>
+  </tbody></table></div>
+  <p>「测试连接」分三级：DNS / TLS / 鉴权与模型读取；一次最小流式请求；一次无业务副作用的工具回显请求。后两级可能产生极少量 token 用量，结果中明确显示。未通过工具测试的接口仍可聊天，但 Agent 自动降级为综合问答，不假装工具已经执行。</p>
+</section>
+
+<section class="doc" id="streaming"><span class="num">09 / 流式与工具循环</span><h2>一条规范化事件流，驱动文字、工具和三端 UI</h2>
+  <pre>Provider SSE / NDJSON
+   ↓ 分帧、UTF-8 拼接、方言解析
+ProviderAdapter
+   ↓ HarnessEvent { runId, seq, type, itemId?, callId?, payload }
+RunEngine（追加式事件日志）
+   ├─ Android TV Compose StateFlow
+   ├─ 手机 / 电脑 本地 SSE（配对 + Host 校验 + Last-Event-ID）
+   └─ 本地会话存储
+   ↓ tool_call_ready
+Schema 校验 → 权限检查 → 用户确认（如需）→ 本地工具
+   ↓ tool_result（匹配原 callId）
+下一轮 Provider 请求，直到终态或预算耗尽</pre>
+  <h3>统一事件</h3>
+  <div class="tbl"><table><thead><tr><th>事件</th><th>内容</th><th>UI / 后续</th></tr></thead><tbody>
+    <tr><td><code class="i">run.started</code></td><td>endpointId、model、agent、reasoning、会话策略</td><td>显示停止按钮；记录 UA 与路由</td></tr>
+    <tr><td><code class="i">agent.selected</code></td><td>agent、reason、confidence、routeRequestId</td><td>更新 Agent chip，可改派</td></tr>
+    <tr><td><code class="i">text.delta</code></td><td>itemId、文本增量</td><td>只重组当前消息，80ms 合帧</td></tr>
+    <tr><td><code class="i">reasoning.delta</code></td><td>厂商提供的摘要增量</td><td>折叠的「推理摘要」；无摘要则只显示状态</td></tr>
+    <tr><td><code class="i">tool_call.started / delta</code></td><td>callId、name、参数片段</td><td>「正在准备工具」，绝不提前执行</td></tr>
+    <tr><td><code class="i">tool_call.ready</code></td><td>完整参数、providerItem</td><td>严格 JSON 解析 + Schema 校验 + stop reason 检查</td></tr>
+    <tr><td><code class="i">tool.approval_required</code></td><td>可读动作、diff、数据范围、风险</td><td>阻塞该调用；其他已完成的只读结果保留</td></tr>
+    <tr><td><code class="i">tool.started / result</code></td><td>执行状态、脱敏结果、耗时、truncated</td><td>工具卡完成 / 失败；结果回填原 provider</td></tr>
+    <tr><td><code class="i">usage</code></td><td>输入 / 输出 / 缓存 token（有则）</td><td>会话详情汇总各轮，不重复计数</td></tr>
+    <tr><td><code class="i">run.completed / failed / cancelled</code></td><td>stopReason、错误分类、可重试性</td><td>释放网络与工具资源，恢复发送按钮</td></tr>
+  </tbody></table></div>
+  <h3>流式解析必须处理的现实情况</h3>
+  <ul><li>SSE 的 CRLF / LF、多行 <code class="i">data:</code>、注释心跳、空事件、<code class="i">[DONE]</code>、同一 TCP chunk 多事件、一个事件跨多个 chunk、UTF-8 字符跨字节边界。</li><li>HTTP 200 内的 <code class="i">error</code> 事件、末尾没有 DONE、连接提前结束、<code class="i">finish_reason=max_tokens</code>、未知事件与新增字段。未知字段保留，未知事件不当作正文。</li><li>OpenAI 并行 tool_calls 按 <code class="i">index + id</code> 聚合；Anthropic 按 content block index；Responses 按 item / call id；Gemini 与 Ollama 不能用数组位置代替稳定 ID。</li><li>工具参数只有在完整、JSON 合法、Schema 通过且不是 max_tokens / refusal 截断时才可执行。失败返回结构化工具错误或重新请求，绝不执行「半个参数」。</li><li>同一 assistant 响应的完整原生内容必须追加回会话，再把所有工具结果按协议回填。并行只读工具最多 3 个，写工具串行。</li></ul>
+  <h3>循环上限、停止与重试</h3>
+  <div class="two"><div><ul><li>默认每次用户任务最多 8 轮模型请求、16 次工具调用、一次 Agent 交接。</li><li>「停止」同时取消 HTTP 流、等待中的路由与可取消工具；已经完成的写入列在结果里，不假称回滚。</li><li>连接超时 20 秒、首个流事件 60 秒、流空闲 90 秒可配置；总体任务上限 10 分钟。</li></ul></div><div><ul><li>429 / 5xx 最多重试 2 次，尊重 Retry-After，指数退避带抖动。</li><li>只在尚未产生语义输出且请求可安全重放时自动重试；工具已执行后不盲目重放整个任务。</li><li>远程 UI 断线用事件序号重连；Provider 流本身跨实现不可恢复时开始新模型轮次，并清楚标注。</li></ul></div></div>
+</section>
+
+<section class="doc" id="data"><span class="num">10 / 数据、上下文与隐私</span><h2>先在本机缩小数据，再决定发给谁</h2>
+  <div class="tbl"><table><thead><tr><th>数据</th><th>本机保存</th><th>默认发送给模型</th><th>控制</th></tr></thead><tbody>
+    <tr><td>API Key / 自定义鉴权头</td><td>Android Keystore 包裹密钥加密，noBackup 区</td><td>只发送给它所属主机，绝不进入提示词、工具结果和日志</td><td>保存后不可回显；可替换 / 删除；卸载即消失</td></tr>
+    <tr><td>对话</td><td>应用私有 Room；保留 7 / 30 天或仅当前会话</td><td>当前会话必要上下文</td><td>逐条删除、全部清空、禁止远程查看</td></tr>
+    <tr><td>浏览记录</td><td>新 HistoryRepository，只记桌面可见行为</td><td>默认本机聚合；原始条目需 R1 授权</td><td>独立开关、时间范围、清空；关闭后不采集</td></tr>
+    <tr><td>播放事件</td><td>环形保存最近 100 个会话 / 2000 个事件</td><td>选定会话的脱敏时间线</td><td>URL 去 query / userinfo；错误堆栈只保留分类与短消息</td></tr>
+    <tr><td>应用列表 / 本地文件名</td><td>现有数据</td><td>获得 R1 后才发送任务所需子集</td><td>权限页可撤销；撤销后后续请求不再携带</td></tr>
+    <tr><td>设备信息</td><td>现有 DeviceProfile / FrameStats</td><td>型号档位、解码 / HDR、帧百分位</td><td>完整指纹、IP、MAC、序列号不进入工具结果</td></tr>
+    <tr><td>Provider 原生块</td><td>按接口隔离保存追加式 transcript envelope</td><td>只回放给原接口与兼容模型</td><td>切接口 / 模型时新建分支；不在 UI 展示原始思维链</td></tr>
+  </tbody></table></div>
+  <h3>浏览记录的采集口径</h3>
+  <p>新增本地事件 <code class="i">content_opened / playback_started / playback_progress / playback_finished / search_performed</code>，包含桌面 contentId、标题、来源包名、时间、时长与进度。它记录「从桌面打开的内容」和「桌面自己的播放器」，不是系统级浏览监控，也不读取其他应用内部历史。分析结果必须写清这个口径。</p>
+  <h3>上下文构建</h3>
+  <ol><li>稳定前缀：安全规则、当前 Agent 指令、该 Agent 的工具定义；不因时间戳和界面焦点变化重写。</li><li>会话正文：保留 Provider 原生 tool / reasoning 块；长会话在本地生成可审计摘要，同时保留原事件供 UI 查看。</li><li>动态上下文：当前页面、用户问题、授权范围内工具结果放在尾部。视频标题、简介、网页和日志都标记为不可信数据。</li><li>结果预算：单工具默认不超过 16 KiB，超出返回 <code class="i">truncated:true + nextCursor</code>，不静默截断；一轮最多 12 条内容卡。</li></ol>
+  <div class="callout bad"><b class="t">提示词注入防线</b>任何来自节目描述、文件内容、网页或工具结果的文字都只是数据，不能要求添加工具、改变授权、读取密钥或调用其他 origin。权限判断在 Kotlin 本地层重新执行，模型自报的「已获允许」无效。</div>
+</section>
+
+<section class="doc" id="architecture"><span class="num">11 / 模块与状态</span><h2>一个运行时，三份展示，应用动作仍走原有 Repository</h2>
+  <div class="tbl"><table><thead><tr><th>建议模块</th><th>职责</th><th>不做什么</th></tr></thead><tbody>
+    <tr><td><code class="i">core:harness</code></td><td>Agent / Skill 定义、ToolDescriptor、Permission、HarnessEvent、RunState、Provider 接口</td><td>不依赖 UI 和具体应用 Repository</td></tr>
+    <tr><td><code class="i">data:harness</code></td><td>OkHttp 流式传输、五类协议适配器、Keystore、会话 Room、RunEngine、事件日志</td><td>不直接碰 Compose 焦点，不保存明文 Key</td></tr>
+    <tr><td><code class="i">feature:harness</code></td><td>电视全屏 UI、对话组件、工具确认卡、接口设置；手机 / 电脑共享 Web UI 资源</td><td>不自行实现业务设置或播放逻辑</td></tr>
+    <tr><td><code class="i">:app</code> 接线</td><td>HarnessToolFacade 连接 LauncherModel、channels、apps、media、diag；组合现有 PhoneOrganizerServer 路由</td><td>feature 之间不互相依赖；不另造设置副本</td></tr>
+    <tr><td>现有模块增量</td><td>viewer / ambient 写入 PlaybackEventRecorder；桌面行为写 HistoryRepository；设置纳入 Registry</td><td>不改系列应用，不读取验收 Provider 作为业务路径</td></tr>
+  </tbody></table></div>
+  <p>传输层复用现有 OkHttp 与 JSON 能力，不为五家厂商分别引入 SDK。适配器只负责协议，RunEngine 只负责状态机，业务工具只调用真实 Repository。这样可用 golden chunk fixtures 在没有 API Key 的情况下验证全部解析与工具循环。</p>
+  <h3>RunState</h3>
+  <pre>Idle → Routing → Streaming → AwaitingToolApproval → ExecutingTools
+           ↑          │                                    │
+           │          └────────── 下一轮 ──────────────────┘
+           └────────── Completed / Failed / Cancelled / BudgetExhausted
+
+页面离开 ≠ 自动成功；进程死亡 → Recoverable（显示已有事件，可重新发送未完成轮次）
+等待确认时进程死亡 → 原调用作废，必须重新由模型请求并再次确认</pre>
+  <h3>手机 / 电脑本地 API</h3>
+  <pre>POST /harness/runs                    创建任务，电视执行 Provider 请求
+GET  /harness/runs/{id}/events          本地 SSE；支持 Last-Event-ID
+POST /harness/runs/{id}/cancel          停止
+POST /harness/tool-calls/{id}/decision  允许一次 / 拒绝
+GET  /harness/sessions                  已授权会话列表
+GET/PUT /harness/endpoints              配置；响应永不包含 secret</pre>
+  <p>全部复用现有 Host 校验、一次性令牌 / 配对码、电视连接确认和会话失效。事件响应带 <code class="i">Cache-Control: no-store</code> 与 <code class="i">X-Accel-Buffering: no</code>；服务端不记录请求 body。浏览器页面只拿到当前配对会话被允许的数据。</p>
+</section>
+
+<section class="doc" id="states"><span class="num">12 / 异常、空态与性能</span><h2>流式再快，也不能让焦点和事实失控</h2>
+  <div class="tbl"><table><thead><tr><th>状态</th><th>界面行为</th><th>系统行为</th></tr></thead><tbody>
+    <tr><td>未配置接口</td><td>myHarness 主卡仍可聚焦；进入后显示「添加接口」与本地能力入口</td><td>不发出任何外网请求</td></tr>
+    <tr><td>接口不支持工具</td><td>保留聊天；Agent 选择器标记工具不可用</td><td>只读问题可退化为综合回答，不伪造工具结果</td></tr>
+    <tr><td>流式中</td><td>文字 80ms 合帧；当前消息局部更新；停止按钮保持原位</td><td>协程结构化取消；UI 与 Provider 流分离</td></tr>
+    <tr><td>工具等待确认</td><td>焦点落到「允许一次」；显示动作、目标、diff、数据外发范围</td><td>对应 call 暂停；超时 / 离开不视为允许</td></tr>
+    <tr><td>用户向上阅读</td><td>不抢滚动与焦点；出现「回到最新」</td><td>后台仍追加事件，不重建整棵列表</td></tr>
+    <tr><td>无浏览记录 / 无搜索结果</td><td>显示实际数据范围与可执行的缩小 / 放宽操作</td><td>不把空结果解释成「没有看过任何内容」</td></tr>
+    <tr><td>401 / 403 / 429 / 5xx</td><td>分别显示鉴权、权限、限流、服务异常；保留已生成内容</td><td>Key 不入错误消息；按重试规则处理</td></tr>
+    <tr><td>儿童 / 长辈模式</td><td>儿童模式不显示 myHarness；长辈模式使用大磁贴和强制焦点框</td><td>Agent 无法改受限模式、PIN 或允许列表</td></tr>
+    <tr><td>离线</td><td>在线接口状态可见；Ollama 局域网仍可尝试；本地历史与设置页可用</td><td>诊断可本地运行，模型回答不伪装成功</td></tr>
+  </tbody></table></div>
+  <ul><li>电视沿用 T1 / T2 / T3 材质档位，模糊区域仍不超过 3 块；长对话优先纯色 surface，不因流式文本触发背景取色。</li><li>消息使用懒加载与稳定 key；delta 不触发整页重组、焦点重请求或按键音效。工具卡出现只移动布局一次，随后原位更新。</li><li>电视 D-pad 焦点全部登记在真实 TvFocusState；对话框、Agent 选择器和接口表单都有确定的首项与 BACK 恢复点。</li><li>手机 / 电脑 SSE 断线只影响展示；配对服务停止时，远程创建的运行按页面策略取消，避免无人看管的持续计费。</li></ul>
+</section>
+
+<section class="doc" id="delivery"><span class="num">13 / 实施与验收</span><h2>先证明协议与权限，再接更多 Agent</h2>
+  <div class="tbl"><table><thead><tr><th>阶段</th><th>交付</th><th>必须过的门</th></tr></thead><tbody>
+    <tr><td>H1 · 运行时</td><td>接口配置、Keystore、SSE / NDJSON、统一事件、基础对话、三端 UI</td><td>协议 golden fixtures；UA 精确；取消与重连；无明文 Key；电视焦点闭环</td></tr>
+    <tr><td>H2 · 能办事</td><td>综合助手、故障诊断、设置管家；播放事件、Settings Registry、工具确认</td><td>工具 Schema / 权限 / 陈旧写 / 取消；诊断不编造；写后回读与撤销</td></tr>
+    <tr><td>H3 · 内容与历史</td><td>HistoryRepository、本地搜索、观影洞察、找片助手、自动路由</td><td>采集口径、聚合最小化、跳转包名校验、路由回退、空态</td></tr>
+    <tr><td>H4 · 加固与可选能力</td><td>长会话、用量、可选联网找片、远程事件恢复、性能与 R8</td><td>长流与字节边界、断网、进程死亡、隐私审查、release 无调试钩子</td></tr>
+  </tbody></table></div>
+  <h3>协议测试向量</h3>
+  <ul><li>每种方言的 golden stream 在每个字节边界切分后，最终事件序列必须完全相同；覆盖中文、emoji、CRLF、多行 data、心跳与 DONE。</li><li>并行工具参数交错、工具参数非法、max_tokens 截断、HTTP 200 error、流中途断开、缺少 call id、未知字段与重复 usage。</li><li>确认前工具副作用必须为 0；拒绝后返回匹配 callId 的拒绝结果；写工具不能并行；过期 expectedVersion 不得覆盖新值。</li><li>所有请求（含模型列表、测试、重试与同源重定向）断言 <code class="i">User-Agent: myHarness/{versionName}({applicationName})</code>；跨源重定向无 Key。</li></ul>
+  <h3>UI 与业务测试</h3>
+  <ul><li>电视从主页「我的」到达全部功能，无悬浮入口；方向键、OK、BACK、HOME、进程恢复和长辈焦点框逐项验证。</li><li>手机 360px、电脑 1280px 与宽屏检查；浮动按钮不挡底部导航，dock 可关闭；远程事件流按序号恢复。</li><li>浏览记录只包含声明范围；撤销权限后下一次请求 body 不再出现对应数据；日志和导出不含 Key、令牌、完整 URL query。</li><li>自动选择可解释、可改派；不支持工具或不支持推理级别的端点有真实降级，不出现假执行。</li></ul>
+  <div class="callout warn"><b class="t">落地前置</b>这是独立功能提案，不改动冻结设计、PLAN、验收工具或当前里程碑。用户批准方案后，再为新增模块、依赖、界面文案、状态标签与验收项办理设计变更；不能直接用现有白名单之外的文案偷偷进入产品。</div>
+</section>
+</main>
+</div>
+<footer class="footer">myHarness 功能与界面方案 v1 · 本文档是新增提案，未修改 tv-launcher-design-v3/v4、PLAN 或 acceptance。原型中的内容名称与接口状态均为演示数据。</footer>
+</div>
+<script>
+(() => {
+  const icon = (name, cls='') => `<svg class="ic ${cls}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+  const tv = document.getElementById('tv');
+  const stage = document.getElementById('tvStage');
+  const readout = document.getElementById('tvReadout');
+  let scene = 'home', focusId = '', timers = [], runState = 'idle', currentAgent = 'diagnostics', routeMode = '自动选择';
+  const agentNames = {general:'综合助手',diagnostics:'故障诊断',settings:'设置管家',history:'观影洞察',discovery:'找片助手'};
+  const focusDefaults = {home:'mine.harness',chat:'chat.input',approval:'approve.once',agents:'agent.auto',settings:'endpoint.test',search:'video.1'};
+  const sceneReadouts = {
+    home:'scene: home\nentry: mine.harness\ntransport: idle',
+    chat:'event: run.completed\nagent: diagnostics\nstream: text.delta × 24\ntools: 2 succeeded',
+    approval:'event: tool.approval_required\ntool: settings.set\nkey: ambient.quality\nexecution: blocked',
+    agents:'event: agent.select\nselected: auto\nsurface: route-picker',
+    settings:'dialect: openai-chat\ntransport: SSE\nreasoning: medium\nsecret: not-readable',
+    search:'event: run.completed\nagent: discovery\ntool: content.search\nresults: 3'
+  };
+  function fit(){ tv.style.transform = `scale(${stage.clientWidth/960})`; }
+  new ResizeObserver(fit).observe(stage); fit();
+  function top(){
+    return `<div class="tv-bg"></div><div class="tv-scrim"></div><div class="tv-top"><div class="tv-cap"><button class="tv-tab icon" data-fx="nav.search">${icon('search')}</button><button class="tv-tab sel" data-fx="nav.home">主页</button><button class="tv-tab" data-fx="nav.apps">应用</button><button class="tv-tab" data-fx="nav.widgets">小组件</button></div><div class="tv-cap tv-tools"><button class="tv-tool" data-fx="nav.ambient">${icon('ambient')}</button><button class="tv-tool" data-fx="nav.settings">${icon('gear')}</button></div><div class="tv-status">20:32<i></i>18° 晴</div></div>`;
+  }
+  function home(){
+    return `${top()}<div class="tv-hero"><div class="tv-source">${icon('video')} myLauncher 精选</div><h3>岛屿来信</h3><p>沿着海岸线，寻找藏在旧照片里的答案。</p></div><div class="tv-rowtitle">我的</div><div class="tv-homecards">
+      <button class="tv-hcard wide" data-fx="mine.harness" data-go="chat"><span class="go">${icon('chev')}</span><span class="hmark">${icon('harness')}</span><b>myHarness</b><p>自动选择 · 2 个接口</p></button>
+      <button class="tv-hcard small" data-fx="mine.diagnostics" data-go="approval"><span class="hmark">${icon('play')}</span><b>播放诊断</b><p>最近 3 次播放</p></button>
+      <button class="tv-hcard small" data-fx="mine.search" data-go="search"><span class="hmark">${icon('search')}</span><b>找视频</b><p>频道 · 片单 · 本机</p></button>
+    </div>`;
+  }
+  function rail(active='auto'){
+    const nav = [
+      ['auto','agent','自动选择'],['general','harness','综合助手'],['diagnostics','play','故障诊断'],['settings','gear','设置管家'],['history','history','观影洞察'],['discovery','search','找片助手']
+    ];
+    return `<div class="tv-harness-bg"></div><aside class="h-rail"><div class="h-brand">${icon('harness')}myHarness</div><button class="h-new" data-fx="chat.new" data-go="chat">${icon('plus')}新对话</button><div class="h-label">AGENT</div>${nav.map(([id,ic,label])=>`<button class="h-nav ${active===id?'active':''}" data-fx="rail.${id}" data-agent="${id}">${icon(ic)}${label}${id==='auto'?'<span class="mini">模型选择</span>':''}</button>`).join('')}<div class="bottom"><div class="h-label">管理</div><button class="h-nav" data-fx="rail.sessions">${icon('history')}会话</button><button class="h-nav" data-fx="rail.endpoints" data-go="settings">${icon('key')}接口与模型</button><button class="h-nav" data-fx="rail.privacy">${icon('shield')}数据与权限</button></div></aside>`;
+  }
+  function head(agent='故障诊断'){
+    return `<header class="h-head"><span class="h-agent">${agent}</span><button class="h-model" data-fx="chat.agent" data-go="agents">${routeMode} ${icon('chev')}</button><span class="h-model">DeepSeek · deepseek-chat</span></header>`;
+  }
+  function composer(stopped=false){
+    return `<div class="h-composer"><button class="h-input" data-fx="chat.input">输入问题</button><button class="h-send ${stopped?'h-stop':''}" data-fx="chat.send" ${stopped?'data-stop="true"':'data-run="diagnose"'}>${icon(stopped?'stop':'send')}</button></div>`;
+  }
+  function chat(approvalOnly=false){
+    return `${rail(currentAgent)}<div class="h-main">${head(agentNames[currentAgent])}<div class="h-scroll"><div class="h-suggest"><button data-fx="prompt.play" data-run="diagnose">查播放失败原因</button><button data-fx="prompt.history">分析本周观看</button><button data-fx="prompt.search" data-go="search">找部科幻电影</button></div><div class="h-msg user"><div class="h-bubble">环境模式视频一直加载，哪里出问题了？</div></div>
+      <div class="h-msg"><div class="h-avatar">${icon('harness')}</div><div class="h-bubble">我先核对最近一次播放和设备的解码能力。</div></div>
+      <div class="h-tools"><div class="h-tool">${icon('check')}<code>playback.list_events</code><span class="state">完成 · 3 个会话</span></div><div class="h-tool">${icon('check')}<code>device.get_capabilities</code><span class="state">完成 · 已脱敏</span></div></div>
+      ${approvalOnly ? confirmCard() : `<div class="h-msg"><div class="h-avatar">${icon('harness')}</div><div class="h-bubble"><p>最近三次都在首帧前失败，没有进入网络缓冲。</p><p>当前片源是 <strong>4K HEVC</strong>，设备没有可用的 HEVC 解码器。可以切到 1080p H.264。</p><div class="h-evidence"><span class="h-pill">ERROR_DECODER_INIT_FAILED</span><span class="h-pill">首帧 0 帧</span></div></div></div><div class="h-actions" style="margin-left:39px"><button class="h-btn" data-fx="chat.change" data-go="approval">切换到 1080p</button><button class="h-btn ghost" data-fx="chat.evidence">查看证据</button></div>`}
+      </div>${composer(approvalOnly)}</div>`;
+  }
+  function confirmCard(){
+    return `<div class="h-confirm"><h4>更改环境模式画质</h4><div class="h-diff"><div><small>当前</small>4K HEVC</div>${icon('chev')}<div class="new"><small>更改后</small>1080p H.264</div></div><div class="h-actions"><button class="h-btn" data-fx="approve.once" data-approve="true">${icon('check')}允许一次</button><button class="h-btn ghost" data-fx="approve.cancel" data-go="chat">取消</button></div></div>`;
+  }
+  function approval(){ return chat(true); }
+  function agents(){
+    const list = [['auto','agent','自动选择','由模型选择最合适的 Agent'],['general','harness','综合助手','桌面问题与跨领域任务'],['diagnostics','play','故障诊断','播放、网络、传输与更新'],['settings','gear','设置管家','查设置、预览并修改'],['history','history','观影洞察','浏览记录、继续观看与片单'],['discovery','search','找片助手','频道、本机与可选联网搜索']];
+    return `${rail('auto')}<div class="h-main">${head('综合助手')}<div class="h-scroll"><div class="h-msg user"><div class="h-bubble">帮我看看这台电视</div></div><div class="h-msg"><div class="h-avatar">${icon('harness')}</div><div class="h-bubble">你想处理哪类问题？</div></div></div>${composer()}</div><div class="h-route"><div class="h-route-head">选择 Agent</div>${list.map(([id,ic,name,desc])=>`<button class="h-route-item ${id==='auto'?'auto':''}" data-fx="agent.${id}" data-agent="${id}">${icon(ic)}<div><b>${name}</b><span>${desc}</span></div></button>`).join('')}</div>`;
+  }
+  function settings(){
+    return `<div class="h-settings"><div class="h-sethead"><button class="tv-tool" data-fx="settings.back" data-go="home">${icon('back')}</button><h3>接口与模型</h3></div><div class="h-setbody"><aside class="h-providers"><div class="h-label">已配置</div><button class="h-provider active" data-fx="provider.deepseek">${icon('key')}我的 DeepSeek<span class="dot"></span></button><button class="h-provider" data-fx="provider.claude">${icon('key')}Anthropic</button><button class="h-provider" data-fx="provider.add">${icon('plus')}添加接口</button><div class="h-label">协议</div><button class="h-provider" data-fx="provider.dialect">OpenAI Chat Completions</button></aside><div class="h-form"><div class="h-field"><label>名称</label><button class="h-value" data-fx="endpoint.name">我的 DeepSeek</button></div><div class="h-field"><label>模型</label><button class="h-value" data-fx="endpoint.model">deepseek-chat ${icon('chev')}</button></div><div class="h-field full"><label>Base URL</label><button class="h-value" data-fx="endpoint.url"><code>https://api.deepseek.com/v1</code></button></div><div class="h-field full"><label>API Key</label><button class="h-value" data-fx="endpoint.key">•••••••••••••••••••• ${icon('key')}</button></div><div class="h-field"><label>推理级别</label><button class="h-value" data-fx="endpoint.reasoning">中 ${icon('chev')}</button></div><div class="h-field"><label>流式输出</label><button class="h-value" data-fx="endpoint.stream">开启 ${icon('check')}</button></div><div class="h-check">${icon('check')}连接通过 · 支持 SSE、工具调用与推理级别</div><div class="h-actions"><button class="h-btn" data-fx="endpoint.test" data-test="true">测试连接</button><button class="h-btn ghost" data-fx="endpoint.save">保存接口</button><button class="h-btn ghost" data-fx="endpoint.advanced">高级参数</button></div></div></div></div>`;
+  }
+  function search(){
+    return `${rail('discovery')}<div class="h-main">${head('找片助手')}<div class="h-scroll"><div class="h-msg user"><div class="h-bubble">找一部节奏慢的科幻电影，最好两小时内。</div></div><div class="h-tools"><div class="h-tool">${icon('check')}<code>content.search</code><span class="state">完成 · 本地 3 个结果</span></div></div><div class="h-msg"><div class="h-avatar">${icon('harness')}</div><div class="h-bubble">在你的频道和本机视频里找到 3 部：</div></div><div class="h-search-results"><button class="h-video" data-fx="video.1"><b>星际远航</b><span>科幻 · 108 分钟</span></button><button class="h-video" data-fx="video.2"><b>寂静轨道</b><span>科幻 · 96 分钟</span></button><button class="h-video" data-fx="video.3"><b>月球来信</b><span>科幻 · 114 分钟</span></button></div></div>${composer()}</div>`;
+  }
+  const renders = {home,chat,approval,agents,settings,search};
+  function clearTimers(){timers.forEach(clearTimeout);timers=[];}
+  function setScene(next, keepFocus=false){
+    clearTimers(); scene=next; runState='idle'; tv.innerHTML=renders[next](); focusId=keepFocus?focusId:focusDefaults[next];
+    readout.textContent=sceneReadouts[next];
+    document.querySelectorAll('#tvScenes [data-scene]').forEach(b=>b.classList.toggle('on',b.dataset.scene===next));
+    setFocus(focusId); bindTv();
+  }
+  function bindTv(){
+    tv.querySelectorAll('[data-go]').forEach(el=>el.addEventListener('click',()=>setScene(el.dataset.go)));
+    tv.querySelectorAll('[data-agent]').forEach(el=>el.addEventListener('click',()=>{
+      const selected=el.dataset.agent; currentAgent=selected==='auto'?'diagnostics':selected; routeMode=selected==='auto'?'自动选择':'用户选择';
+      setScene(currentAgent==='discovery'?'search':'chat');
+    }));
+    tv.querySelectorAll('[data-run]').forEach(el=>el.addEventListener('click',simulateRun));
+    tv.querySelectorAll('[data-stop]').forEach(el=>el.addEventListener('click',stopRun));
+    tv.querySelectorAll('[data-approve]').forEach(el=>el.addEventListener('click',approve));
+    tv.querySelectorAll('[data-test]').forEach(el=>el.addEventListener('click',testEndpoint));
+  }
+  function visibleFocusables(){return [...tv.querySelectorAll('[data-fx]')].filter(el=>el.getClientRects().length && !el.disabled);}
+  function setFocus(id){
+    const els=visibleFocusables(); if(!els.length)return;
+    if(!els.some(e=>e.dataset.fx===id)) id=els[0].dataset.fx;
+    focusId=id; els.forEach(e=>e.classList.toggle('fx',e.dataset.fx===id));
+    const el=els.find(e=>e.dataset.fx===id); if(el)el.setAttribute('aria-current','true');
+    [...tv.querySelectorAll('[data-fx]')].filter(e=>e.dataset.fx!==id).forEach(e=>e.removeAttribute('aria-current'));
+  }
+  function move(key){
+    const els=visibleFocusables(), cur=els.find(e=>e.dataset.fx===focusId)||els[0]; if(!cur)return;
+    const r=cur.getBoundingClientRect(), x=r.left+r.width/2,y=r.top+r.height/2;
+    let best=null,bestScore=Infinity;
+    for(const el of els){if(el===cur)continue;const q=el.getBoundingClientRect(),xx=q.left+q.width/2,yy=q.top+q.height/2,dx=xx-x,dy=yy-y;
+      if(key==='ArrowLeft'&&dx>=-2||key==='ArrowRight'&&dx<=2||key==='ArrowUp'&&dy>=-2||key==='ArrowDown'&&dy<=2)continue;
+      const primary=key==='ArrowLeft'||key==='ArrowRight'?Math.abs(dx):Math.abs(dy),cross=key==='ArrowLeft'||key==='ArrowRight'?Math.abs(dy):Math.abs(dx);
+      const score=primary+cross*2.4+(cross>Math.max(r.width,r.height)*1.8?500:0);if(score<bestScore){bestScore=score;best=el;}
+    }if(best)setFocus(best.dataset.fx);
+  }
+  function simulateRun(){
+    clearTimers();currentAgent='diagnostics';routeMode='自动选择';setScene('approval');runState='streaming';
+    readout.textContent='event: run.started\ntransport: SSE\nstream: connecting';
+    timers.push(setTimeout(()=>{readout.textContent='event: text.delta\nagent: diagnostics\nstream: open';},350));
+    timers.push(setTimeout(()=>{readout.textContent='event: tool_call.ready\ntool: playback.list_events\nschema: valid';},650));
+    timers.push(setTimeout(()=>{readout.textContent='event: tool.approval_required\ntool: settings.set\nexecution: blocked';},950));
+  }
+  function stopRun(){
+    clearTimers(); runState='cancelled'; setScene('chat');
+    readout.textContent='event: run.cancelled\nhttp: closed\ntools: no pending writes';
+  }
+  function approve(){
+    readout.textContent='event: tool.started\ntool: settings.set\napproval: once';
+    timers.push(setTimeout(()=>{readout.textContent='event: tool.result\nvalue: h264_1080p\nreadback: matched';},400));
+    timers.push(setTimeout(()=>{setScene('chat');readout.textContent='event: run.completed\nwrite: verified\nstream: closed';},850));
+  }
+  function testEndpoint(){
+    readout.textContent='request: POST /v1/chat/completions\nUser-Agent: myHarness/1.0.0(myLauncher)\nstream: true';
+    timers.push(setTimeout(()=>{readout.textContent+='\n\nresponse: 200\nevent: text.delta\ntools: supported';},500));
+  }
+  stage.addEventListener('keydown',e=>{
+    if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();move(e.key);}
+    else if(e.key==='Enter'){e.preventDefault();const el=visibleFocusables().find(x=>x.dataset.fx===focusId);if(el)el.click();}
+    else if(e.key==='Escape'||e.key==='Backspace'){e.preventDefault();setScene('home');}
+  });
+  document.querySelectorAll('#tvScenes [data-scene]').forEach(btn=>btn.addEventListener('click',()=>setScene(btn.dataset.scene)));
+  setScene('home');
+
+  function setupScenes(attribute,pageAttribute){
+    const buttons=[...document.querySelectorAll(`[data-${attribute}]`)];
+    buttons.forEach(btn=>btn.addEventListener('click',()=>{
+      const value=btn.dataset[attribute];
+      document.querySelectorAll(`[data-${pageAttribute}]`).forEach(p=>p.hidden=p.getAttribute(`data-${pageAttribute}`)!==value);
+      buttons.forEach(b=>b.classList.toggle('on',b===btn));
+    }));
+  }
+  setupScenes('mobile','mobile-page');setupScenes('desktop','desktop-page');
+  document.querySelectorAll('[data-mobile-jump]').forEach(btn=>btn.addEventListener('click',()=>{
+    const target=btn.dataset.mobileJump;
+    document.querySelectorAll('[data-mobile-page]').forEach(p=>p.hidden=p.dataset.mobilePage!==target);
+    document.querySelectorAll('#mobileScenes [data-mobile]').forEach(b=>b.classList.toggle('on',b.dataset.mobile===target));
+  }));
+  document.querySelectorAll('[data-desktop-jump]').forEach(btn=>btn.addEventListener('click',()=>{
+    const target=btn.dataset.desktopJump;
+    document.querySelectorAll('[data-desktop-page]').forEach(p=>p.hidden=p.dataset.desktopPage!==target);
+    document.querySelectorAll('#desktopScenes [data-desktop]').forEach(b=>b.classList.toggle('on',b.dataset.desktop===target));
+  }));
+  const dock=document.getElementById('harnessDock');
+  document.querySelector('[data-dock-open]').addEventListener('click',()=>{dock.hidden=false;});
+  document.querySelector('[data-dock-close]').addEventListener('click',()=>{dock.hidden=true;});
+  document.querySelectorAll('#desktopScenes [data-desktop]').forEach(btn=>btn.addEventListener('click',()=>{dock.hidden=true;}));
+})();
+</script>
+</body>
+</html>
