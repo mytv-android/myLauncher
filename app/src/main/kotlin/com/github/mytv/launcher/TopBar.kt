@@ -88,6 +88,7 @@ fun TopBar(
     highContrast: Boolean = false,
     hidden: Boolean = false,
     lift: Dp = 0.dp,
+    mineVisible: Boolean = true,
 ) {
     val enabled = !overlayOpen
     val colors = LocalLauncherColors.current.value
@@ -158,6 +159,16 @@ fun TopBar(
                     colors = colors,
                     onClick = { onTab("widgets") },
                 )
+                if (mineVisible) {
+                    NavTab(
+                        tag = "nav:mine",
+                        label = stringResource(DsR.string.nav_mine),
+                        selected = page == "mine" || page.startsWith("harness"),
+                        enabled = enabled,
+                        colors = colors,
+                        onClick = { onTab("mine") },
+                    )
+                }
             }
         }
         Spacer(Modifier.width(12.dp))

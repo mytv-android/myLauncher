@@ -3,6 +3,7 @@
     <string name="nav_home">主页</string>
     <string name="nav_apps">应用</string>
     <string name="nav_widgets">小组件</string>
+    <string name="nav_mine">我的</string>
     <string name="nav_search">搜索</string>
     <string name="nav_ambient">环境模式</string>
     <string name="nav_settings">快速设置</string>

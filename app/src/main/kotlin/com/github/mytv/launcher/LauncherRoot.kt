@@ -57,6 +57,13 @@ import androidx.compose.ui.unit.sp
 import com.github.mytv.feature.home.MenuAction
 import com.github.mytv.feature.home.MenuOverlay
 import com.github.mytv.feature.home.PickerOverlay
+import com.github.mytv.feature.harness.HarnessChatScreen
+import com.github.mytv.feature.harness.HarnessEndpointScreen
+import com.github.mytv.feature.harness.HarnessMineScreen
+import com.github.mytv.feature.harness.HarnessPages
+import com.github.mytv.feature.harness.HarnessPrivacyScreen
+import com.github.mytv.feature.harness.HarnessSessionsScreen
+import com.github.mytv.feature.harness.HarnessTextEditor
 import com.github.mytv.feature.organizer.ConfirmPhoneOverlay
 import com.github.mytv.feature.organizer.InstallCardOverlay
 import com.github.mytv.feature.organizer.PhoneOrganizerScreen
@@ -83,6 +90,7 @@ fun LauncherRoot(model: LauncherModel) {
         context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     }
     val page = model.page
+    val harness = model.harness
     val overlay = model.overlay
     val tier = model.glassTier
     val hazeState = rememberHazeState()
@@ -166,6 +174,7 @@ fun LauncherRoot(model: LauncherModel) {
             "nav:home" -> "home"
             "nav:apps" -> "apps"
             "nav:widgets" -> "widgets"
+            "nav:mine" -> "mine"
             else -> return@LaunchedEffect
         }
         delay(320)
@@ -175,9 +184,12 @@ fun LauncherRoot(model: LauncherModel) {
             focus.current?.tag == tag && model.overlay == null && model.page != target &&
             System.currentTimeMillis() >= model.tabSwitchSuppressedUntil
         ) {
-            model.switchPage(target)
+            if (target == "mine") harness.enterMine(null) else model.switchPage(target)
         }
     }
+
+    val diagnosticPrompt = stringResource(com.github.mytv.feature.harness.R.string.harness_prompt_diagnostic)
+    val findPrompt = stringResource(com.github.mytv.feature.harness.R.string.harness_prompt_find)
 
     fun playNav(direction: FocusDirection) {
         val effect = when (direction) {
@@ -204,6 +216,7 @@ fun LauncherRoot(model: LauncherModel) {
         }
         "nav:apps" -> model.appsGridItems().firstOrNull()?.tag
         "nav:widgets" -> "widget:builtin:clock"
+        "nav:mine" -> "mine:harness"
         else -> null
     }
 
@@ -281,7 +294,9 @@ fun LauncherRoot(model: LauncherModel) {
             }
             if (direction == FocusDirection.Left || direction == FocusDirection.Right) {
                 // v4 §03：搜索图标在 Tab 胶囊最前面
-                val chain = listOf("nav:search", "nav:home", "nav:apps", "nav:widgets", "nav:ambient", "nav:settings")
+                val chain = listOf("nav:search", "nav:home", "nav:apps", "nav:widgets") +
+                    (if (model.restrictedMode == "kids") emptyList() else listOf("nav:mine")) +
+                    listOf("nav:ambient", "nav:settings")
                 val index = chain.indexOf(tag)
                 if (index >= 0) {
                     val next = index + if (direction == FocusDirection.Right) 1 else -1
@@ -388,6 +403,7 @@ fun LauncherRoot(model: LauncherModel) {
                 "nav:home" -> "home"
                 "nav:apps" -> "apps"
                 "nav:widgets" -> "widgets"
+                "nav:mine" -> "mine"
                 else -> null
             }
             if (targetPage == model.page) {
@@ -592,6 +608,57 @@ fun LauncherRoot(model: LauncherModel) {
                 onUiState = model::onWidgetsUiState,
                 onBuiltinClock = model::startAmbient,
             )
+            HarnessPages.MINE -> HarnessMineScreen(
+                state = harness.state,
+                onOpenChat = { harness.openChat() },
+                onDiagnostics = { harness.openChat(com.github.mytv.core.harness.HarnessAgent.DIAGNOSTICS, diagnosticPrompt) },
+                onFindVideos = { harness.openChat(com.github.mytv.core.harness.HarnessAgent.DISCOVERY, findPrompt) },
+                onEndpoints = harness::openEndpoints,
+                onSessions = harness::openSessions,
+                onPrivacy = harness::openPrivacy,
+                onOrganizer = { model.harnessOpenRoute("organizer") },
+            )
+            HarnessPages.CHAT -> HarnessChatScreen(
+                state = harness.state,
+                onAgent = harness::selectAgent,
+                onNew = { harness.newConversation() },
+                onInput = harness::editPrompt,
+                onSend = harness::sendCurrent,
+                onStop = harness::stopCurrent,
+                onDecision = { callId, allow, remember -> harness.decide(callId, allow, remember) },
+                onEndpoints = harness::openEndpoints,
+                onSessions = harness::openSessions,
+                onPrivacy = harness::openPrivacy,
+                modifier = Modifier.padding(top = 82.dp),
+            )
+            HarnessPages.ENDPOINTS -> HarnessEndpointScreen(
+                state = harness.state,
+                onSelect = harness::selectEndpoint,
+                onAdd = harness::addEndpoint,
+                onEditField = harness::editEndpointField,
+                onCycleDialect = harness::cycleDialect,
+                onCycleReasoning = harness::cycleReasoning,
+                onCycleMapping = harness::cycleMapping,
+                onSave = harness::saveEndpoint,
+                onTest = harness::testEndpoint,
+                onDelete = harness::deleteEndpoint,
+                onBack = harness::backFromEndpoints,
+                modifier = Modifier.padding(top = 70.dp),
+            )
+            HarnessPages.SESSIONS -> HarnessSessionsScreen(
+                state = harness.state,
+                onOpen = { harness.openConversation(it) },
+                onBack = harness::backFromSessions,
+                modifier = Modifier.padding(top = 70.dp),
+            )
+            HarnessPages.PRIVACY -> HarnessPrivacyScreen(
+                state = harness.state,
+                onHistoryCollection = harness::toggleHistoryCollection,
+                onReadGrant = harness::toggleReadGrant,
+                onClearHistory = harness::clearHistory,
+                onBack = harness::backFromPrivacy,
+                modifier = Modifier.padding(top = 70.dp),
+            )
             "organizer" -> PhoneOrganizerScreen(
                 state = model.organizerState,
                 onDisconnectSession = model::disconnectOrganizerSession,
@@ -675,13 +742,13 @@ fun LauncherRoot(model: LauncherModel) {
 
         TopBar(
             page = page,
-            overlayOpen = overlay != null || page == "local_auth" ||
+            overlayOpen = overlay != null || harness.editor != null || page == "local_auth" ||
                 (page == "widgets" && model.widgetsUiState.overlayWire != null),
             clockText = model.clockText,
             tier = tier,
             hazeInput = hazeInput,
             onTab = { target ->
-                model.switchPage(target)
+                if (target == "mine") harness.enterMine(null) else model.switchPage(target)
                 // 触屏点 Tab：原来的焦点元素随旧页面消失，遥控焦点落到这个 Tab 上（遥控器经过 Tab 切页时焦点也在 Tab 上）
                 if (focus.current?.tag != "nav:$target") focus.request("nav:$target")
             },
@@ -697,7 +764,19 @@ fun LauncherRoot(model: LauncherModel) {
             hidden = (page == "home" && homeLayoutNow?.browse == true) || page == "local_auth" ||
                 page == "viewer" || page == "player",
             lift = (homeLayoutNow?.lift ?: 0f).dp,
+            mineVisible = model.restrictedMode != "kids",
         )
+
+        harness.editor?.let { editor ->
+            HarnessTextEditor(
+                title = editor.title,
+                initialValue = editor.initialValue,
+                secret = editor.secret,
+                submitLabel = editor.submitLabel,
+                onSubmit = { value -> harness.submitEditor(editor, value) },
+                onDismiss = harness::dismissEditor,
+            )
+        }
 
         // 查看页与播放页（§14）盖住整个界面，画在顶栏之上
         if (page == "viewer") {
@@ -725,6 +804,8 @@ fun LauncherRoot(model: LauncherModel) {
                         name = entry.file.name,
                         mime = entry.mime,
                         handle = model.playerHandle,
+                        recorder = model.harness.playback,
+                        mediaId = entry.transferId?.let { "transfer:$it" } ?: entry.file.name,
                         controlsVisible = model.playerControlsVisible,
                         enabled = overlay == null,
                         onControl = model::showPlayerControls,

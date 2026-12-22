@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.AndroidUiDispatcher
 import com.github.mytv.core.ambient.AmbientPlaybackController
 import com.github.mytv.core.ambient.AmbientPlayerStatus
+import com.github.mytv.core.ambient.AmbientQuality
 import com.github.mytv.core.ambient.AmbientState
 import com.github.mytv.core.ambient.BackdropOverride
 import com.github.mytv.core.ambient.BackdropSource
@@ -90,6 +91,7 @@ import com.github.mytv.feature.home.HomeItem
 import com.github.mytv.feature.home.HomeRowData
 import com.github.mytv.feature.home.MomentHero
 import com.github.mytv.feature.home.homeLayout
+import com.github.mytv.feature.harness.HarnessPages
 import com.github.mytv.data.weather.lookOf
 import android.content.pm.PackageManager
 import androidx.compose.runtime.snapshotFlow
@@ -251,10 +253,17 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
     private val frozenGenerator = FrozenBlurGenerator(appContext)
     private val weatherRepo = WeatherRepository(appContext)
     private val restrictedRepo = RestrictedRepository(appContext)
-    private val organizerServer = PhoneOrganizerServer(
+    internal val organizerServer = PhoneOrganizerServer(
         appContext,
         callbacks = LauncherOrganizerCallbacks(appContext, this),
+        apiExtension = com.github.mytv.feature.organizer.OrganizerApiExtension { session, uri, method, _ ->
+            harnessApi.handle(session, uri, method)
+        },
     )
+    val harness by lazy(LazyThreadSafetyMode.NONE) {
+        LauncherHarnessController(appContext, this, scope)
+    }
+    private val harnessApi by lazy(LazyThreadSafetyMode.NONE) { HarnessRemoteApi(harness) }
     private val updateManager = UpdateManager(
         appContext,
         Intent(appContext, InstallStatusReceiver::class.java)
@@ -675,6 +684,11 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
     }
 
     init {
+        ambientController.playbackEvents = HarnessAmbientPlaybackEvents(
+            com.github.mytv.data.harness.PlaybackEventRecorder.get(appContext),
+            com.github.mytv.data.harness.HistoryRepository(appContext, com.github.mytv.data.harness.HarnessDatabase.get(appContext)),
+            "ambient",
+        )
         com.github.mytv.launcher.config.RestrictedConfigEvents.onPinCleared = {
             refreshRestricted(resetQuota = false)
         }
@@ -737,8 +751,12 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
         }
         scope.launch {
             val (persistedPage, tag) = if (resumeSession) prefsRepo.readPageFocus() else null to null
-            if (!homeRequested && persistedPage != null && persistedPage in setOf("home", "apps", "widgets", "settings")) {
+            if (!homeRequested && persistedPage != null && persistedPage in setOf(
+                    "home", "apps", "widgets", "settings", HarnessPages.MINE, HarnessPages.CHAT,
+                    HarnessPages.SESSIONS, HarnessPages.ENDPOINTS, HarnessPages.PRIVACY,
+                )) {
                 page = persistedPage
+                if (isRemotePage(page)) startOrganizerService()
             }
             restoredPage = page
             savedFocus = tag
@@ -764,6 +782,7 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
                 val previousBingBase = settingsValues["bing_base_url"]
                 val previousWallpaper = WALLPAPER_KEYS.map { settingsValues[it] }
                 settingsValues = values
+                applyAmbientQuality(values["ambient_quality"] ?: "h264_1080p")
                 WallpaperImage.configure(
                     photo = AmbientSources.sourceOf(values) == AmbientSource.PHOTO,
                     daily = values[AmbientSources.KEY_PHOTO_ROTATE] == "true",
@@ -848,8 +867,7 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
         scope.launch {
             organizerServer.state.collect { state ->
                 organizerState = state
-                if ((page == "organizer" || page == "viewer" || page == "player") &&
-                    state.pendingConnection != null && overlay != "confirm_phone"
+                if (isRemotePage(page) && state.pendingConnection != null && overlay != "confirm_phone"
                 ) {
                     if (overlay == "menu" && viewerMenuOpen) viewerMenuOpen = false
                     overlayReturnTag = focus.current?.tag
@@ -1352,6 +1370,71 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
         focusLater("organizer:target")
     }
 
+    internal fun startOrganizerService() {
+        localNetworkRequester?.invoke()
+        organizerServer.onPageOpened()
+    }
+
+    internal fun harnessSettingValue(key: String): String = settingsValues[key] ?: when (key) {
+        "color_source" -> "content"
+        "glass_tier" -> "auto"
+        "scheme_style" -> "tonal"
+        "contrast" -> "0"
+        "high_contrast_focus" -> "false"
+        "ambient_idle_s" -> "0"
+        "saver_idle_s" -> "600"
+        AmbientSources.KEY_SOURCE -> "aerial"
+        AmbientSources.KEY_OWN_LOOP -> "all"
+        AmbientSources.KEY_PHOTO_ROTATE -> "false"
+        "ambient_quality" -> "h264_1080p"
+        else -> ""
+    }
+
+    internal fun harnessWriteSetting(key: String, value: String): String {
+        settings.set(key, value)
+        if (key == "ambient_quality") applyAmbientQuality(value)
+        return settings.values.value[key] ?: ""
+    }
+
+    private fun applyAmbientQuality(value: String) {
+        ambientController.setQuality(
+            when (value) {
+                "dolby_vision_4k" -> AmbientQuality.DOLBY_VISION_4K
+                "hevc_4k" -> AmbientQuality.HEVC_4K
+                else -> AmbientQuality.H264_1080P
+            },
+        )
+    }
+
+    internal fun harnessOpenRoute(route: String): Boolean {
+        when (route) {
+            "home", "apps", "widgets" -> switchPage(route)
+            "mine" -> harness.enterMine()
+            "harness" -> harness.openChat()
+            "settings" -> openSettings()
+            "channels" -> openManageChannels()
+            "organizer" -> openOrganizerFrom(HarnessPages.MINE)
+            "quick_settings" -> openQuickSettings()
+            "ambient" -> startAmbient()
+            else -> return false
+        }
+        return true
+    }
+
+    internal fun harnessOpenClip(file: java.io.File): Boolean {
+        if (!file.isFile || file.parentFile?.canonicalFile != UserClips.directory(appContext).canonicalFile) return false
+        openPlayer(MediaEntry(file, "video/*", false, null))
+        return true
+    }
+
+    internal fun harnessSetWatchlist(entry: WatchNextEntry, included: Boolean) {
+        scope.launch { watchlistRepo.setIncluded(entry, included) }
+    }
+
+    internal fun harnessSetChannelVisibility(channel: ChannelEntry, visible: Boolean) {
+        channelRepo.setApproval(channel.packageName, channel.key, if (visible) "approved" else "denied")
+    }
+
     fun decideOrganizerConnection(allow: Boolean) {
         organizerServer.decideConnection(allow)
     }
@@ -1653,11 +1736,15 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
             .put("error", state.error ?: org.json.JSONObject.NULL)
 
     private fun closeOrganizer() {
-        if (page == "organizer" || page == "viewer" || page == "player") {
-            clearMedia()
+        if (isRemotePage(page)) {
+            if (page == "organizer" || page == "viewer" || page == "player") clearMedia()
             organizerServer.onPageClosed()
         }
     }
+
+    private fun isRemotePage(value: String): Boolean = value == "organizer" || value == "viewer" || value == "player" ||
+        value == HarnessPages.MINE || value == HarnessPages.CHAT || value == HarnessPages.SESSIONS ||
+        value == HarnessPages.ENDPOINTS || value == HarnessPages.PRIVACY
 
     // ------------------------------------------------------------------ 查看页与播放页（v3 §14）
 
@@ -1751,12 +1838,26 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
         viewerItems = emptyList()
         viewerBatch = null
         playerEntry = entry
+        scope.launch {
+            val id = entry.transferId?.let { "transfer:$it" } ?: entry.file.name
+            harness.history.record("content_opened", id, entry.file.name, appContext.packageName)
+            harness.history.record("playback_started", id, entry.file.name, appContext.packageName)
+        }
         page = "player"
         showPlayerControls()
         focusLater("player:toggle")
     }
 
     private fun stopPlayer() {
+        val entry = playerEntry
+        if (entry != null) {
+            val id = entry.transferId?.let { "transfer:$it" } ?: entry.file.name
+            val status = playerHandle.status
+            scope.launch {
+                harness.history.record("playback_finished", id, entry.file.name, appContext.packageName,
+                    status.durationMs, status.positionMs)
+            }
+        }
         playerEntry = null
         playerControlsJob?.cancel()
         playerControlsVisible = true
@@ -2502,8 +2603,11 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
     }
 
     fun switchPage(newPage: String) {
-        if (page == newPage) return
-        closeOrganizer()
+        if (page == newPage) {
+            if (newPage == HarnessPages.MINE) startOrganizerService()
+            return
+        }
+        if (!isRemotePage(newPage)) closeOrganizer()
         homeReset = false
         page = newPage
         overlay = null
@@ -2560,6 +2664,7 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
         if (page == "kids_lock") {
             return
         }
+        if ((page == HarnessPages.MINE || page.startsWith("harness")) && harness.handleBack()) return
         homeReset = false
         if (page == "viewer") {
             closeMedia()
@@ -2572,7 +2677,8 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
         if (page == "organizer") {
             closeOrganizer()
             page = organizerOrigin
-            focus.request("nav:home")
+            if (isRemotePage(organizerOrigin)) startOrganizerService()
+            focus.request(if (organizerOrigin == HarnessPages.MINE) "nav:mine" else "nav:home")
             persistSoon()
             return
         }
@@ -2718,7 +2824,7 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
         }
     }
 
-    private fun focusLater(tag: String?) {
+    internal fun focusLater(tag: String?) {
         if (tag.isNullOrEmpty()) return
         scope.launch {
             delay(40)
@@ -2805,6 +2911,54 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
         return "f${max + 1}"
     }
 
+    internal fun harnessOrganizeApp(packageName: String, action: String, folderId: String, targetIndex: Int): Boolean {
+        val tags = apps.filter { it.packageName == packageName }.map { it.tag }
+        require(tags.isNotEmpty()) { "APP_NOT_FOUND" }
+        var nextFolders = folders
+        var nextHidden = hiddenApps
+        when (action) {
+            "hide" -> {
+                nextHidden = hiddenApps + tags
+                nextFolders = folders.mapNotNull { folder ->
+                    val remaining = folder.apps - tags.toSet()
+                    if (remaining.isEmpty()) null else folder.copy(apps = remaining)
+                }
+            }
+            "show" -> nextHidden = hiddenApps - tags.toSet()
+            "ungroup" -> nextFolders = folders.mapNotNull { folder ->
+                val remaining = folder.apps - tags.toSet()
+                if (remaining.isEmpty()) null else folder.copy(apps = remaining)
+            }
+            "group", "move" -> {
+                val id = if (action == "group" && folderId.isBlank()) nextFolderId() else folderId
+                val base = folders.mapNotNull { folder ->
+                    val remaining = folder.apps - tags.toSet()
+                    if (remaining.isEmpty()) null else folder.copy(apps = remaining)
+                }.toMutableList()
+                val index = base.indexOfFirst { it.id == id }
+                if (index >= 0) {
+                    val folder = base[index]
+                    val insertion = if (action == "move" && targetIndex >= 0) targetIndex.coerceIn(0, folder.apps.size) else folder.apps.size
+                    base[index] = folder.copy(apps = folder.apps.toMutableList().apply { addAll(insertion, tags) })
+                } else {
+                    require(action == "group" && folderId.isBlank()) { "FOLDER_NOT_FOUND" }
+                    base += Folder(id, appContext.getString(com.github.mytv.core.designsystem.R.string.folder_other), tags)
+                }
+                nextFolders = base
+            }
+            else -> throw IllegalArgumentException("APP_ACTION_NOT_ALLOWED")
+        }
+        val changed = nextHidden != hiddenApps || nextFolders != folders
+        hiddenApps = nextHidden
+        folders = nextFolders
+        scope.launch {
+            prefsRepo.setHidden(nextHidden)
+            prefsRepo.setFolders(nextFolders)
+        }
+        persistSoon()
+        return changed
+    }
+
     private fun hideApp(request: MenuRequest) {
         val app = request.app
         val nextHidden = hiddenApps + app.tag
@@ -2865,7 +3019,18 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
     }
 
     fun launchWatchNext(entry: WatchNextEntry) {
-        launchOwnedIntent(entry.intentUri, entry.packageName)
+        launchWatchNextOwned(entry)
+    }
+
+    internal fun launchWatchNextOwned(entry: WatchNextEntry): Boolean {
+        val opened = launchOwnedIntent(entry.intentUri, entry.packageName)
+        if (opened) scope.launch {
+            harness.history.record("content_opened", entry.key, entry.title, entry.packageName,
+                entry.durationMillis, entry.playbackPositionMillis)
+            harness.history.record("playback_started", entry.key, entry.title, entry.packageName,
+                entry.durationMillis, entry.playbackPositionMillis)
+        }
+        return opened
     }
 
     /**
@@ -2873,22 +3038,24 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
      * 显式写了组件或包名的，必须就是该行的应用；只有 URI 的（如 `bugvideo://video/1`），
      * 限定由该行的应用处理，它处理不了就不跳转，不交给其他应用。
      */
-    private fun launchOwnedIntent(raw: String?, owner: String) {
-        if (raw.isNullOrBlank()) return
+    private fun launchOwnedIntent(raw: String?, owner: String): Boolean {
+        if (raw.isNullOrBlank()) return false
         val intent = try {
             Intent.parseUri(raw, Intent.URI_INTENT_SCHEME)
         } catch (_: Exception) {
-            return
+            return false
         }
         intent.selector = null
         val explicit = intent.component?.packageName ?: intent.`package`
-        if (explicit != null && explicit != owner) return
+        if (explicit != null && explicit != owner) return false
         if (explicit == null) intent.setPackage(owner)
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        try {
+        return try {
             appContext.startActivity(intent)
             noteRecent(owner)
+            true
         } catch (_: Exception) {
+            false
         }
     }
 
@@ -3020,7 +3187,18 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
     }
 
     fun launchProgram(program: ChannelProgram) {
-        launchOwnedIntent(program.intentUri, program.packageName)
+        launchProgramOwned(program)
+    }
+
+    internal fun launchProgramOwned(program: ChannelProgram): Boolean {
+        val opened = launchOwnedIntent(program.intentUri, program.packageName)
+        if (opened) scope.launch {
+            harness.history.record("content_opened", program.tag, program.title, program.packageName,
+                program.durationMillis, program.playbackPositionMillis)
+            harness.history.record("playback_started", program.tag, program.title, program.packageName,
+                program.durationMillis, program.playbackPositionMillis)
+        }
+        return opened
     }
 
     fun appRowItems(): List<HomeItem> {
@@ -3193,6 +3371,11 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
         "home" -> defaultHomeFocus()
         "apps" -> appsGridItems().firstOrNull()?.tag ?: "nav:apps"
         "widgets" -> "widget:builtin:clock"
+        HarnessPages.MINE -> "mine:harness"
+        HarnessPages.CHAT -> if (harness.state.endpoints.isEmpty()) "harness:add_endpoint" else "harness:input"
+        HarnessPages.SESSIONS -> "sessions:back"
+        HarnessPages.ENDPOINTS -> "endpoint:dialect"
+        HarnessPages.PRIVACY -> "privacy:history_collection"
         "kids_lock" -> "kids_lock:extend15"
         "local_auth" -> "local_auth:other"
         "settings" -> if (settingsUpdateOpen) {
@@ -3225,6 +3408,11 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
                 else -> false
             }
             "channels" -> tag.startsWith("channels:") || tag == "nav:home"
+            HarnessPages.MINE -> tag.startsWith("mine:")
+            HarnessPages.CHAT -> tag.startsWith("harness:")
+            HarnessPages.SESSIONS -> tag.startsWith("sessions:") || tag.startsWith("session:")
+            HarnessPages.ENDPOINTS -> tag.startsWith("endpoint:")
+            HarnessPages.PRIVACY -> tag.startsWith("privacy:")
             "local_auth" -> tag.startsWith("local_auth:")
             "apps" -> when {
                 tag.startsWith("app:") -> appsGridItems().any { it.tag == tag }

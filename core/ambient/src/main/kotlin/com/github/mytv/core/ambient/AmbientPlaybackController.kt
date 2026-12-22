@@ -129,6 +129,8 @@ class AmbientPlaybackController(
      */
     var stillProvider: (() -> AmbientStill?)? = null
 
+    var playbackEvents: AmbientPlaybackEvents? = null
+
     init {
         registerNetworkCallback()
         registerActivityCallbacks()
@@ -206,6 +208,8 @@ class AmbientPlaybackController(
             showFallback(AmbientFailureAction.PHOTOS_OR_WALLPAPER)
             return
         }
+        playbackEvents?.sessionFinished(_state.value.positionMs, player?.duration?.coerceAtLeast(0L) ?: 0L)
+        playbackEvents?.sessionStarted(clip, quality)
         exoPlayer.setMediaSource(mediaSourceFor(uri))
         exoPlayer.repeatMode = if (loopOne) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
         exoPlayer.volume = 0f
@@ -427,20 +431,46 @@ class AmbientPlaybackController(
         return created
     }
 
+    private fun reportPlayback(type: String, code: String = "", details: Map<String, Any?> = emptyMap()) {
+        playbackEvents?.event(
+            type = type,
+            code = code,
+            positionMs = player?.currentPosition?.coerceAtLeast(0L) ?: _state.value.positionMs,
+            durationMs = player?.duration?.takeIf { it > 0 } ?: clips.getOrNull(index)?.durationMs ?: 0L,
+            details = details,
+        )
+    }
+
     private val playerListener = object : Player.Listener {
         override fun onVideoSizeChanged(videoSize: VideoSize) {
             if (videoSize.width <= 0 || videoSize.height <= 0) return
             val aspect = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
             updateState { it.copy(videoAspect = aspect) }
+            reportPlayback("video_size", details = mapOf(
+                "width" to videoSize.width,
+                "height" to videoSize.height,
+                "pixelWidthHeightRatio" to videoSize.pixelWidthHeightRatio.toDouble(),
+            ))
         }
 
         override fun onRenderedFirstFrame() {
             firstFrameRendered = true
             consecutiveFailures = 0
             firstFrameJob?.cancel()
+            reportPlayback("first_frame")
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            reportPlayback(if (isPlaying) "playing" else "paused")
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
+            when (playbackState) {
+                Player.STATE_BUFFERING -> reportPlayback("buffering")
+                Player.STATE_READY -> reportPlayback("ready")
+                Player.STATE_ENDED -> reportPlayback("ended")
+                Player.STATE_IDLE -> Unit
+            }
             when (playbackState) {
                 Player.STATE_READY -> updateState {
                     if (it.player == AmbientPlayerStatus.NONE) it else {
@@ -454,6 +484,11 @@ class AmbientPlaybackController(
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            reportPlayback("error", error.errorCodeName, mapOf(
+                "errorCode" to error.errorCode,
+                "errorCodeName" to error.errorCodeName,
+                "causeType" to (error.cause?.javaClass?.simpleName ?: ""),
+            ))
             if (MediaPlaybackRules.isDecoderError(error.errorCode)) {
                 val lower = quality.lower()
                 if (lower != null) {
@@ -469,6 +504,23 @@ class AmbientPlaybackController(
                 index = (index + 1) % clips.size.coerceAtLeast(1)
                 restartCurrent(fromStart = true)
             }
+        }
+
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int,
+        ) {
+            val name = when (reason) {
+                Player.DISCONTINUITY_REASON_SEEK -> "seek"
+                Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT -> "seek_adjustment"
+                Player.DISCONTINUITY_REASON_AUTO_TRANSITION -> "auto_transition"
+                Player.DISCONTINUITY_REASON_SKIP -> "skip"
+                Player.DISCONTINUITY_REASON_INTERNAL -> "internal"
+                else -> "reason_$reason"
+            }
+            reportPlayback(if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT) "seek" else "discontinuity",
+                name, mapOf("fromPositionMs" to oldPosition.positionMs, "toPositionMs" to newPosition.positionMs))
         }
     }
 
@@ -711,6 +763,7 @@ class AmbientPlaybackController(
             runCatching { resumeSink?.save(clip.id, _state.value.positionMs) }
         }
         player?.let {
+            playbackEvents?.sessionFinished(it.currentPosition.coerceAtLeast(0L), it.duration.coerceAtLeast(0L))
             runCatching { it.clearVideoSurfaceView(surfaceView) }
             runCatching { it.release() }
         }

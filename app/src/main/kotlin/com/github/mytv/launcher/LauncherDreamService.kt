@@ -52,9 +52,21 @@ class LauncherDreamService : DreamService() {
             resumeStore.resumePoint(),
         )
         controller = playback
+        playback.playbackEvents = HarnessAmbientPlaybackEvents(
+            com.github.mytv.data.harness.PlaybackEventRecorder.get(this),
+            com.github.mytv.data.harness.HistoryRepository(this, com.github.mytv.data.harness.HarnessDatabase.get(this)),
+            "dream",
+        )
         playback.setHostActive(true)
         // 与桌面内屏保相同的来源（「壁纸」页）；信号源画面不作屏保内容
         val values = SettingsStore(this).values.value
+        playback.setQuality(
+            when (values["ambient_quality"]) {
+                "dolby_vision_4k" -> com.github.mytv.core.ambient.AmbientQuality.DOLBY_VISION_4K
+                "hevc_4k" -> com.github.mytv.core.ambient.AmbientQuality.HEVC_4K
+                else -> com.github.mytv.core.ambient.AmbientQuality.H264_1080P
+            },
+        )
         WallpaperImage.configure(
             photo = AmbientSources.sourceOf(values) == AmbientSource.PHOTO,
             daily = values[AmbientSources.KEY_PHOTO_ROTATE] == "true",

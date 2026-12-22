@@ -36,6 +36,17 @@ class WatchlistRepository(private val context: Context) {
         prefs.edit { it[key] = encode(next) }
     }
 
+    suspend fun setIncluded(entry: WatchNextEntry, included: Boolean) {
+        val current = try {
+            decode(prefs.data.first()[key])
+        } catch (_: IOException) {
+            emptyList()
+        }
+        val without = current.filterNot { it.watchlistKey == entry.watchlistKey }
+        val next = if (included) without + entry else without
+        if (next != current) prefs.edit { it[key] = encode(next) }
+    }
+
     private fun decode(raw: String?): List<WatchNextEntry> {
         if (raw.isNullOrBlank()) return emptyList()
         return try {

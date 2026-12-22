@@ -86,7 +86,7 @@ button,input,select,textarea{font:inherit}button{cursor:pointer}a{color:var(--ac
     <div><div class="ctl-label">规范化流式事件</div><div class="readout" id="tvReadout">scene: home
 entry: nav.mine
 transport: idle</div></div>
-    <div><div class="ctl-label">本次请求</div><div class="readout">User-Agent: myHarness/1.0.0(myLauncher)
+    <div><div class="ctl-label">本次请求</div><div class="readout">User-Agent: myHarness/1.0(myLauncher)
 Agent: 自动选择 → 故障诊断
 推理级别: 中
 工具: 本地执行</div></div>
@@ -316,7 +316,7 @@ timeoutMs=8000, resultSchema=settings-change.v1</pre>
   </tbody></table></div>
   <div class="callout warn"><b class="t">云厂商企业端点不冒充简单 API Key</b>Amazon Bedrock 的 AWS event stream / SigV4、Vertex AI 的 ADC / OAuth 不是上述普通 SSE 鉴权。首版通过用户自有的 OpenAI / Anthropic 兼容网关接入；界面不把它们标为「原生已支持」。后续若增加原生适配器，必须单独设计凭据存储、区域、流式二进制帧和过期续签。</div>
   <h3>统一请求头</h3>
-  <pre>User-Agent: myHarness/1.0.0(myLauncher)
+  <pre>User-Agent: myHarness/1.0(myLauncher)
 Content-Type: application/json
 Accept: text/event-stream        # SSE 方言
 Accept: application/x-ndjson     # Ollama 方言
@@ -572,7 +572,7 @@ GET/PUT /harness/endpoints              配置；响应永不包含 secret</pre>
     timers.push(setTimeout(()=>{setScene('chat');readout.textContent='event: run.completed\nwrite: verified\nstream: closed';},850));
   }
   function testEndpoint(){
-    readout.textContent='request: POST /v1/chat/completions\nUser-Agent: myHarness/1.0.0(myLauncher)\nstream: true';
+    readout.textContent='request: POST /v1/chat/completions\nUser-Agent: myHarness/1.0(myLauncher)\nstream: true';
     timers.push(setTimeout(()=>{readout.textContent+='\n\nresponse: 200\nevent: text.delta\ntools: supported';},500));
   }
   stage.addEventListener('keydown',e=>{

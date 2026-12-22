@@ -73,6 +73,7 @@ class PhoneOrganizerServer(
     private val callbacks: OrganizerCallbacks = OrganizerCallbacks.default(context),
     private val storage: OrganizerStorage = OrganizerStorage(context),
     private val lanProvider: LanAddressProvider = LanAddressProvider(context),
+    private val apiExtension: OrganizerApiExtension? = null,
 ) {
     companion object {
         private const val TAG = "PhoneOrganizer"
@@ -470,6 +471,10 @@ class PhoneOrganizerServer(
                     assetResponse("web/app.js")
                 method == NanoHTTPD.Method.GET && uri == "/app.css" ->
                     assetResponse("web/app.css")
+                method == NanoHTTPD.Method.GET && uri == "/harness.js" ->
+                    assetResponse("web/harness.js")
+                method == NanoHTTPD.Method.GET && uri == "/harness.css" ->
+                    assetResponse("web/harness.css")
                 method == NanoHTTPD.Method.GET && uri == "/icons.svg" ->
                     assetResponse("web/icons.svg")
                 method == NanoHTTPD.Method.GET && uri.startsWith("/dl/") ->
@@ -508,6 +513,8 @@ class PhoneOrganizerServer(
         method: NanoHTTPD.Method,
         sessionId: String,
     ): NanoHTTPD.Response = when {
+        uri.startsWith("/api/harness/") -> apiExtension?.handle(session, uri, method, sessionId)
+            ?: HttpSupport.error(404, "not found")
         uri == "/api/apps" && method == NanoHTTPD.Method.GET -> HttpSupport.json(200, appsJson())
         uri == "/api/apps/label" && method == NanoHTTPD.Method.POST -> renameApp(session)
         uri == "/api/apps/label" && method == NanoHTTPD.Method.DELETE -> resetAppLabel(session)

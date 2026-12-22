@@ -22,6 +22,7 @@ class SettingsStore(context: Context) {
 
     fun set(key: String, value: String) {
         prefs.edit().putString(key, value).apply()
+        _values.value = readAll()
     }
 
     private fun readAll(): Map<String, String> =

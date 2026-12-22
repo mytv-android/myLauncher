@@ -14,6 +14,8 @@
     view: 'files',
     pickerPath: '',
     transfers: [],
+    harness: null,
+    harnessObserver: null,
   }
 
   const ui = {
@@ -54,6 +56,7 @@
     dialogBody: $('#dialogBody'),
     dialogActions: $('#dialogActions'),
     toast: $('#toast'),
+    harnessRoot: $('#harnessRoot'),
   }
 
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -115,9 +118,68 @@
     return { status: response.status, data }
   }
 
+  async function pairedFetch(path, init) {
+    const h = Object.assign({}, (init && init.headers) || {})
+    if (state.session) h['X-Session'] = state.session
+    const options = {
+      method: (init && init.method) || 'GET',
+      headers: h,
+      body: init && init.body,
+      signal: init && init.signal,
+    }
+    const response = await fetch(path, options)
+    if (response.status === 401 && path !== '/api/session') {
+      logout('连接已断开')
+      throw new Error('unauthorized')
+    }
+    return response
+  }
+
+  function harnessJson(method, path, value, headers) {
+    const h = Object.assign({}, headers || {})
+    const body = value === undefined ? undefined : (typeof value === 'string' ? value : JSON.stringify(value))
+    return pairedFetch(path, { method, headers: h, body }).then(async (response) => {
+      let data = null
+      try { data = await response.json() } catch (_) { data = null }
+      return { status: response.status, data }
+    })
+  }
+
+  function mountHarness() {
+    if (state.harness || !ui.harnessRoot || !window.MyHarness ||
+        typeof window.MyHarness.mount !== 'function') return
+    state.harness = window.MyHarness.mount({
+      root: ui.harnessRoot,
+      fetchJson: harnessJson,
+      fetch: pairedFetch,
+      session: () => state.session || '',
+    })
+  }
+
+  function openHarness() {
+    mountHarness()
+    const entry = ui.harnessRoot && ui.harnessRoot.querySelector('.mh-entry')
+    if (!entry) return
+    if (!state.harnessObserver && typeof MutationObserver === 'function') {
+      state.harnessObserver = new MutationObserver(() => {
+        if (state.view === 'mine' && entry.getAttribute('aria-expanded') === 'false') setView('files')
+      })
+      state.harnessObserver.observe(entry, { attributes: true, attributeFilter: ['aria-expanded'] })
+    }
+    if (entry.getAttribute('aria-expanded') !== 'true') entry.click()
+  }
+
   function logout(message) {
     state.session = null
     state.selected.clear()
+    if (state.harness) {
+      try { state.harness.destroy() } catch (_) {}
+      state.harness = null
+    }
+    if (state.harnessObserver) {
+      try { state.harnessObserver.disconnect() } catch (_) {}
+      state.harnessObserver = null
+    }
     ui.shell.hidden = true
     ui.login.hidden = false
     ui.loginWait.hidden = true
@@ -142,6 +204,7 @@
         ui.login.hidden = true
         ui.shell.hidden = false
         await enterApp()
+        mountHarness()
         return
       }
       if (response.status === 403 || response.status === 408) {
@@ -172,6 +235,10 @@
     state.view = view
     for (const button of ui.nav) button.classList.toggle('on', button.dataset.view === view)
     for (const [name, element] of Object.entries(ui.views)) element.hidden = name !== view
+    if (view === 'mine') {
+      openHarness()
+      return
+    }
     if (view === 'push') refreshTransfers()
     if (view === 'desktop') loadDesktop()
     if (view === 'more') loadMore()

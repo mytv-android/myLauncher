@@ -28,7 +28,7 @@ android {
         minSdk = 23
         targetSdk = 37
         versionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()
-        versionName = "0.1.0"
+        versionName = "1.0"
     }
 
     flavorDimensions += "dist"
@@ -95,6 +95,8 @@ dependencies {
     implementation(project(":core:diag"))
     implementation(project(":core:install"))
     implementation(project(":core:update"))
+    implementation(project(":core:harness"))
+    implementation(project(":data:harness"))
     implementation(project(":feature:home"))
     implementation(project(":feature:apps"))
     implementation(project(":feature:settings"))
@@ -102,6 +104,7 @@ dependencies {
     implementation(project(":feature:widgets"))
     implementation(project(":feature:phone-organizer"))
     implementation(project(":feature:viewer"))
+    implementation(project(":feature:harness"))
     implementation(project(":opt:shizuku"))
 
     implementation(libs.androidx.activity.compose)
@@ -116,6 +119,7 @@ dependencies {
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.nanohttpd)
+    implementation(libs.okhttp)
     implementation(libs.zxing.core)
     debugImplementation(libs.androidx.compose.ui.tooling)
 }

@@ -62,10 +62,13 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
 import com.github.mytv.core.designsystem.Glyphs
+import com.github.mytv.core.harness.JObject
+import com.github.mytv.data.harness.PlaybackEventRecorder
 import com.github.mytv.core.designsystem.LauncherCardFocused
 import com.github.mytv.core.designsystem.LauncherGlyph
 import com.github.mytv.core.designsystem.LauncherWavyProgress
@@ -332,6 +335,11 @@ fun PlayerPage(
     onControl: () -> Unit,
     onOpenOther: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    recorder: PlaybackEventRecorder? = null,
+    owner: String = "viewer",
+    mediaId: String = name,
+    sourceUrl: String? = null,
+    quality: String = "",
 ) {
     val context = LocalContext.current
     val audio = mime.startsWith("audio/")
@@ -341,6 +349,8 @@ fun PlayerPage(
     var position by remember(file.path) { mutableLongStateOf(0L) }
     var duration by remember(file.path) { mutableLongStateOf(0L) }
     var metadata by remember(file.path) { mutableStateOf(MediaMetadata.EMPTY) }
+
+    fun recordedDuration(): Long = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
 
     fun publish() {
         val state = when {
@@ -352,16 +362,31 @@ fun PlayerPage(
             else -> "paused"
         }
         position = player.currentPosition.coerceAtLeast(0L)
-        duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
+        duration = recordedDuration()
         handle.status = PlayerStatus(state, name, position, duration)
     }
 
     DisposableEffect(player) {
         handle.player = player
+        val session = recorder?.let { target ->
+            PlaybackSessionRecorder(
+                recorder = target,
+                owner = owner,
+                mediaId = mediaId,
+                title = name,
+                sourceUrl = sourceUrl,
+                quality = quality,
+            )
+        }
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 playing = player.playWhenReady && player.playbackState != Player.STATE_ENDED
                 publish()
+                session?.record(
+                    type = if (isPlaying) "playing" else "paused",
+                    positionMs = player.currentPosition.coerceAtLeast(0L),
+                    durationMs = recordedDuration(),
+                )
             }
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -372,11 +397,74 @@ fun PlayerPage(
             override fun onPlaybackStateChanged(playbackState: Int) {
                 playing = player.playWhenReady && playbackState != Player.STATE_ENDED
                 publish()
+                val type = when (playbackState) {
+                    Player.STATE_BUFFERING -> "buffering"
+                    Player.STATE_READY -> "ready"
+                    Player.STATE_ENDED -> "ended"
+                    else -> null
+                }
+                if (type != null) {
+                    session?.record(
+                        type = type,
+                        positionMs = player.currentPosition.coerceAtLeast(0L),
+                        durationMs = recordedDuration(),
+                        details = JObject().put("playWhenReady", player.playWhenReady),
+                    )
+                }
             }
 
             override fun onPlayerError(error: PlaybackException) {
                 failed = true
                 publish()
+                session?.record(
+                    type = "error",
+                    code = error.errorCodeName,
+                    positionMs = player.currentPosition.coerceAtLeast(0L),
+                    durationMs = recordedDuration(),
+                    details = JObject()
+                        .put("errorCode", error.errorCode)
+                        .put("errorCodeName", error.errorCodeName)
+                        .put("causeType", error.cause?.javaClass?.simpleName ?: ""),
+                )
+            }
+
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                session?.record(
+                    type = "video_size",
+                    positionMs = player.currentPosition.coerceAtLeast(0L),
+                    durationMs = recordedDuration(),
+                    details = JObject()
+                        .put("width", videoSize.width)
+                        .put("height", videoSize.height)
+                        .put("pixelWidthHeightRatio", videoSize.pixelWidthHeightRatio.toDouble()),
+                )
+            }
+
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int,
+            ) {
+                val reasonName = when (reason) {
+                    Player.DISCONTINUITY_REASON_SEEK -> "seek"
+                    Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT -> "seek_adjustment"
+                    Player.DISCONTINUITY_REASON_AUTO_TRANSITION -> "auto_transition"
+                    Player.DISCONTINUITY_REASON_SKIP -> "skip"
+                    Player.DISCONTINUITY_REASON_INTERNAL -> "internal"
+                    else -> "reason_$reason"
+                }
+                val isSeek = reason == Player.DISCONTINUITY_REASON_SEEK ||
+                    reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT
+                session?.record(
+                    type = if (isSeek) "seek" else "discontinuity",
+                    code = reasonName,
+                    positionMs = newPosition.positionMs.coerceAtLeast(0L),
+                    durationMs = recordedDuration(),
+                    details = JObject()
+                        .put("reason", reasonName)
+                        .put("fromPositionMs", oldPosition.positionMs.coerceAtLeast(0L))
+                        .put("toPositionMs", newPosition.positionMs.coerceAtLeast(0L)),
+                )
             }
 
             override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
@@ -387,6 +475,9 @@ fun PlayerPage(
         publish()
         onDispose {
             player.removeListener(listener)
+            val finalPosition = player.currentPosition.coerceAtLeast(0L)
+            val finalDuration = recordedDuration()
+            session?.finish(finalPosition, finalDuration)
             if (handle.player === player) {
                 handle.player = null
                 handle.status = PlayerStatus()

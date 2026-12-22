@@ -223,7 +223,9 @@ class MainActivity : ComponentActivity() {
         model.onHostResumed()
         model.recheckTvListings()
         model.refresh()
-        if (model.page == "organizer") requestLocalNetworkAccess()
+        if (model.page == "organizer" || model.page == "mine" || model.page.startsWith("harness")) {
+            requestLocalNetworkAccess()
+        }
     }
 
     override fun onPause() {

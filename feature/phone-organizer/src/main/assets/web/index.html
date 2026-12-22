@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>手机与电脑</title>
 <link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/harness.css">
 <style id="scheme">/*__THEME__*/</style>
 </head>
 <body>
@@ -42,6 +43,7 @@
     <button data-view="push"><svg class="ico"><use href="/icons.svg#push"></use></svg><span>推送</span></button>
     <button data-view="desktop"><svg class="ico"><use href="/icons.svg#desktop"></use></svg><span>桌面</span></button>
     <button data-view="more"><svg class="ico"><use href="/icons.svg#more"></use></svg><span>更多</span></button>
+    <button data-view="mine"><svg class="ico"><use href="/icons.svg#more"></use></svg><span>我的</span></button>
   </nav>
 
   <main class="main">
@@ -121,6 +123,7 @@
       </div>
     </section>
   </main>
+  <div id="harnessRoot"></div>
 </div>
 
 <div id="dialog" class="dialog-wrap" hidden>
@@ -131,6 +134,7 @@
   </div>
 </div>
 <div id="toast" class="toast" hidden></div>
+<script src="/harness.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>
