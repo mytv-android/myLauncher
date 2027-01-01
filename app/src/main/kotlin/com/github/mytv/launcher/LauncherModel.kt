@@ -59,6 +59,7 @@ import com.github.mytv.core.ambient.AmbientSource
 import com.github.mytv.core.ambient.WallpaperImage
 import com.github.mytv.data.media.UserClips
 import com.github.mytv.feature.settings.AMBIENT_IDLE_CHOICES
+import com.github.mytv.feature.settings.SAVER_IDLE_CHOICES
 import com.github.mytv.feature.settings.WallpaperPageState
 import com.github.mytv.feature.settings.WallpaperTags
 import com.github.mytv.data.media.BingDailyImage
@@ -122,6 +123,7 @@ private val WALLPAPER_KEYS = listOf(
     AmbientSources.KEY_OWN_LOOP,
     AmbientSources.KEY_INPUT,
     "ambient_idle_s",
+    "saver_idle_s",
 )
 private const val PREVIEW_W = 640
 private const val PREVIEW_H = 360
@@ -671,6 +673,7 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
 
     fun onHostResumed() {
         hostResumed = true
+        lastInteraction = System.currentTimeMillis()
         // 用户可能刚在「安装未知应用」页面里打开了开关，回来无条件重试一次
         organizerServer.installManager.retryAfterSettings()
         updateManager.retryAfterSettings()
@@ -679,6 +682,7 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
 
     fun onHostPaused() {
         hostResumed = false
+        lastInteraction = System.currentTimeMillis()
         updateManager.onAppPaused()
     }
 
@@ -1070,18 +1074,24 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
     private suspend fun idleLoop() {
         while (true) {
             delay(1_000L)
-            if (!restored || page != "home" || overlay != null || idleMode != null) {
-                if (page != "home" || overlay != null) lastInteraction = System.currentTimeMillis()
+            if (!hostResumed || !restored || page != "home" || overlay != null || idleMode != null) {
+                if (!hostResumed || page != "home" || overlay != null) lastInteraction = System.currentTimeMillis()
                 continue
             }
             val idle = System.currentTimeMillis() - lastInteraction
-            val ambientSeconds = settingsValues["ambient_idle_s"]?.toIntOrNull() ?: 0
-            val saverSeconds = settingsValues["saver_idle_s"]?.toIntOrNull()?.takeIf { it > 0 } ?: 600
-            if (ambientSeconds > 0 && idle >= ambientSeconds * 1000L) {
-                enterIdle("ambient")
-            } else if (idle >= saverSeconds * 1000L) {
-                enterIdle("saver")
-            }
+            val ambientSeconds = settingsValues["ambient_idle_s"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+            val saverSeconds = parseSaverIdleSeconds(settingsValues["saver_idle_s"])
+            val trigger = resolveIdleTrigger(
+                hostResumed = hostResumed,
+                restored = restored,
+                page = page,
+                hasOverlay = overlay != null,
+                idleMode = idleMode,
+                idleMs = idle,
+                ambientIdleSeconds = ambientSeconds,
+                saverIdleSeconds = saverSeconds,
+            )
+            if (trigger != null) enterIdle(trigger)
         }
     }
 
@@ -1607,6 +1617,13 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
         settings.set("ambient_idle_s", next.toString())
     }
 
+    /** 关闭 → 5 分钟 → 10 分钟 → 30 分钟 → 1 小时 → 关闭。 */
+    fun cycleSaverIdle() {
+        val current = parseSaverIdleSeconds(settingsValues["saver_idle_s"])
+        val next = SAVER_IDLE_CHOICES.firstOrNull { it > current } ?: 0
+        settings.set("saver_idle_s", next.toString())
+    }
+
     private fun cycleBingPick() {
         val options = listOf(AmbientSources.BING_LATEST) + bingImages.map { it.date }.distinct()
         val current = settingsValues[AmbientSources.KEY_BING_PICK]?.takeIf { it in options } ?: AmbientSources.BING_LATEST
@@ -1702,6 +1719,7 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
             bingDate = bingDate,
             bingCredit = pick?.copyright?.takeIf { it.isNotBlank() },
             idleSeconds = values["ambient_idle_s"]?.toIntOrNull() ?: 0,
+            saverIdleSeconds = parseSaverIdleSeconds(values["saver_idle_s"]),
             preview = preview,
         )
     }

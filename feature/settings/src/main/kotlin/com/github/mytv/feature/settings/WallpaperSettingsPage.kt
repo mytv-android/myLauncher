@@ -55,6 +55,7 @@ data class WallpaperPageState(
     /** 当前必应图的 copyright 原文，显示在预览下方。 */
     val bingCredit: String? = null,
     val idleSeconds: Int = 0,
+    val saverIdleSeconds: Int = 600,
     /** 静态来源（照片、必应、内置壁纸）的当前画面。 */
     val preview: ImageBitmap? = null,
 )
@@ -62,6 +63,7 @@ data class WallpaperPageState(
 /** 页面里可聚焦项的标签；来源行为 `wallpaper:<来源>`。 */
 object WallpaperTags {
     const val IDLE = "wallpaper:idle"
+    const val SAVER_IDLE = "wallpaper:saver_idle"
     const val LOOP_ALL = "wallpaper:loop_all"
     const val LOOP_ONE = "wallpaper:loop_one"
     const val ROTATE = "wallpaper:rotate"
@@ -74,6 +76,9 @@ val WALLPAPER_SOURCES = listOf("aerial", "own", "photo", "bing", "wallpaper", "i
 
 /** 「空闲后进入环境模式」的选项（秒），0 为关闭。 */
 val AMBIENT_IDLE_CHOICES = listOf(0, 10, 30, 60)
+
+/** 「空闲后进入屏保」的选项（秒），0 为关闭。 */
+val SAVER_IDLE_CHOICES = listOf(0, 300, 600, 1800, 3600)
 
 fun WallpaperPageState.lists(key: String): Boolean = when (key) {
     "own" -> hasOwn
@@ -92,6 +97,7 @@ fun WallpaperSettingsPage(
     onOwnLoop: (Boolean) -> Unit,
     onPhotoRotate: () -> Unit,
     modifier: Modifier = Modifier,
+    onSaverIdle: () -> Unit = {},
 ) {
     Box(
         modifier = modifier
@@ -138,6 +144,15 @@ fun WallpaperSettingsPage(
                         enabled = enabled,
                         width = 420,
                         onClick = onIdle,
+                    )
+                    ChoiceRow(
+                        tag = WallpaperTags.SAVER_IDLE,
+                        label = stringResource(DsR.string.saver_idle),
+                        value = saverIdleLabel(state.saverIdleSeconds),
+                        selected = false,
+                        enabled = enabled,
+                        width = 420,
+                        onClick = onSaverIdle,
                     )
                     when (state.source) {
                         "own" -> {
@@ -216,6 +231,16 @@ private fun idleLabel(seconds: Int): String = when (seconds) {
     30 -> stringResource(DsR.string.ambient_idle_30)
     60 -> stringResource(DsR.string.ambient_idle_60)
     else -> ""
+}
+
+@Composable
+private fun saverIdleLabel(seconds: Int): String = when (seconds) {
+    0 -> stringResource(DsR.string.ambient_idle_off)
+    300 -> stringResource(DsR.string.saver_idle_5m)
+    600 -> stringResource(DsR.string.saver_idle_10m)
+    1800 -> stringResource(DsR.string.saver_idle_30m)
+    3600 -> stringResource(DsR.string.saver_idle_60m)
+    else -> if (seconds > 0) "${seconds}s" else stringResource(DsR.string.ambient_idle_off)
 }
 
 @Composable

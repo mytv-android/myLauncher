@@ -727,6 +727,7 @@ fun LauncherRoot(model: LauncherModel) {
                     onIdle = model::cycleAmbientIdle,
                     onOwnLoop = model::setOwnLoop,
                     onPhotoRotate = model::togglePhotoRotate,
+                    onSaverIdle = model::cycleSaverIdle,
                 )
             } else {
                 SettingsPage(

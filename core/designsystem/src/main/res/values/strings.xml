@@ -87,4 +87,9 @@
     <string name="ambient_idle_10">10 秒</string>
     <string name="ambient_idle_30">30 秒</string>
     <string name="ambient_idle_60">60 秒</string>
+    <string name="saver_idle">空闲后进入屏保</string>
+    <string name="saver_idle_5m">5 分钟</string>
+    <string name="saver_idle_10m">10 分钟</string>
+    <string name="saver_idle_30m">30 分钟</string>
+    <string name="saver_idle_60m">1 小时</string>
 </resources>
