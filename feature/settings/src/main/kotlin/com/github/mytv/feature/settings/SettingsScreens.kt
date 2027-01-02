@@ -93,6 +93,7 @@ fun SettingsPage(
     onOrganizer: () -> Unit = {},
     onUpdate: () -> Unit = {},
     updateValue: String = "",
+    updateVisible: Boolean = true,
     onWidgetAuth: () -> Unit = {},
     widgetAuthValue: String = "",
     onWallpaper: () -> Unit = {},
@@ -154,13 +155,15 @@ fun SettingsPage(
                     enabled = enabled,
                     onClick = onWidgetAuth,
                 )
-                SettingsRow(
-                    tag = "settings:update",
-                    label = stringResource(DsR.string.settings_update),
-                    value = updateValue,
-                    enabled = enabled,
-                    onClick = onUpdate,
-                )
+                if (updateVisible) {
+                    SettingsRow(
+                        tag = "settings:update",
+                        label = stringResource(DsR.string.settings_update),
+                        value = updateValue,
+                        enabled = enabled,
+                        onClick = onUpdate,
+                    )
+                }
                 if (expanded) {
                     for (app in hiddenApps) {
                         HiddenAppRow(

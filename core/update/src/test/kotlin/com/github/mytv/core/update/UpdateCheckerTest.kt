@@ -39,6 +39,13 @@ class UpdateCheckerTest {
     }
 
     @Test
+    fun updatesAreDisabledOnAndroid6AndOlder() {
+        assertFalse(UpdateSupport.isSupported(23))
+        assertTrue(UpdateSupport.isSupported(24))
+        assertTrue(UpdateSupport.isSupported(34))
+    }
+
+    @Test
     fun successfulCheckWaitsThreeHours() {
         val schedule = UpdateSchedule()
         schedule.recordSuccess(1_000L)

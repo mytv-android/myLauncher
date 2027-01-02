@@ -44,6 +44,7 @@ import com.github.mytv.core.tvfocus.TvFocusState
 import com.github.mytv.core.update.UpdateInstallStage
 import com.github.mytv.core.update.UpdateManager
 import com.github.mytv.core.update.UpdateState
+import com.github.mytv.core.update.UpdateSupport
 import com.github.mytv.data.apps.AppEntry
 import com.github.mytv.data.apps.AppPrefsRepository
 import com.github.mytv.data.apps.AppsRepository
@@ -395,6 +396,7 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
         private set
     var settingsUpdateOpen by mutableStateOf(false)
         private set
+    val updateSupported: Boolean = UpdateSupport.isSupported()
     var updateState by mutableStateOf(UpdateState())
         private set
     var clockText by mutableStateOf("")
@@ -1558,6 +1560,7 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
         organizerServer.installManager.openUnknownSourcesSettings()
 
     fun openUpdate() {
+        if (!updateSupported) return
         settingsUpdateOpen = true
         overlay = null
         focusLater(
@@ -3484,7 +3487,8 @@ class LauncherModel(context: Context, private val resumeSession: Boolean = false
             "settings" -> when {
                 settingsUpdateOpen && tag in setOf("update:install", "update:settings", "update:back") -> true
                 settingsWallpaperOpen -> tag.startsWith("wallpaper:")
-                tag == "settings" || tag == "settings:hidden_apps" || tag == "settings:update" ||
+                tag == "settings" || tag == "settings:hidden_apps" ||
+                    (tag == "settings:update" && updateSupported) ||
                     tag == "settings:widget_auth" || tag == "settings:wallpaper" -> true
                 tag.startsWith("hidden:") -> settingsHiddenExpanded &&
                     hiddenAppEntries().any { "hidden:${it.tag}" == tag }

@@ -76,6 +76,7 @@ class UpdateManager(
     var onCheckStarted: () -> Unit = {}
 
     fun start() {
+        if (!UpdateSupport.isSupported()) return
         if (!started.compareAndSet(false, true)) return
         currentMirrorId = configuredMirror()
         publishMirrors()
@@ -106,6 +107,7 @@ class UpdateManager(
     }
 
     fun onUrlChanged(url: String) {
+        if (!UpdateSupport.isSupported()) return
         val normalized = url.trim()
         if (normalized == currentUrl) return
         currentUrl = normalized
@@ -123,6 +125,7 @@ class UpdateManager(
     }
 
     fun onMirrorChanged(mirrorId: String) {
+        if (!UpdateSupport.isSupported()) return
         val normalized = mirrorId.trim().ifBlank { DEFAULT_MIRROR }
         currentMirrorId = normalized
         selector.invalidate()
@@ -132,6 +135,7 @@ class UpdateManager(
     }
 
     fun downloadAndInstall() {
+        if (!UpdateSupport.isSupported()) return
         val manifest = _state.value.available ?: return
         scope.launch {
             operationMutex.withLock {
@@ -415,6 +419,7 @@ class UpdateManager(
     }
 
     private fun check(forceStartup: Boolean): Job? {
+        if (!UpdateSupport.isSupported()) return null
         val url = currentUrl
         if (url.isBlank()) return null
         checkJob?.cancel()

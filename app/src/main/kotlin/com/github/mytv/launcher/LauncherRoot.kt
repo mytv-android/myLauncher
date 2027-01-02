@@ -741,6 +741,7 @@ fun LauncherRoot(model: LauncherModel) {
                     onOrganizer = model::openOrganizer,
                     onUpdate = model::openUpdate,
                     updateValue = model.updateSummary(),
+                    updateVisible = model.updateSupported,
                     onWidgetAuth = model::openLocalAuth,
                     onWallpaper = model::openWallpaperSettings,
                     wallpaperValue = stringResource(wallpaperSourceLabel(model.wallpaperPage.source)),
