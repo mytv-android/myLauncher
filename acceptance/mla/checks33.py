@@ -918,7 +918,7 @@ def d510(ctx):
         raise CheckFailed(f"Let's Encrypt 站点失败：{r}")
 
 
-@check("D511", "应用内更新：包名不符、versionCode 不升时拒绝，不安装", "M5")
+@check("D511", "应用内更新：包名不符、versionCode 不升时拒绝，不安装", "M5", when=api(24))
 def d511(ctx):
     vc = int(re.search(r"versionCode=(\d+)", ctx.dev.sh(f"dumpsys package {PKG}")).group(1))
     wrong = ctx.F.apk("dolphin")

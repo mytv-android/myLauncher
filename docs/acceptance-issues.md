@@ -597,3 +597,25 @@ myHotpot 不在本仓库，实现方没有修改它。
 ### 状态
 
 待用户裁决。
+
+## A-015：D511 在 Android 6 上与应用内更新停用需求冲突
+
+- 发现于：M5 调整，2027-01-02
+- 检查编号：D511（api23）
+- 严重性：不调整会导致 api23 必然 FAIL
+
+### 现象
+
+D511 通过 `update_url` 指向 MockServer 后重启桌面，等待更新状态变为 `available`，再进入「更新」页验证错误包被拒绝。API 23 按 ADR-013 已停用应用内更新并隐藏入口，因此永远无法满足该检查的前置状态。
+
+### 处理
+
+用户明确指示「调整验收」（2027-01-02）。D511 增加 `when=api(24)`：API 24 及以上继续执行原有包名与 versionCode 拒绝验证，api23 跳过并记录原因。
+
+### 状态
+
+已处理，验收工具包已重新冻结。
+
+- MANIFEST 根哈希：`9ec8e238f9e2c06f751eba4d406f2eb8d3120f6c57aac937f1f283ec3f485237`
+- 压缩包：`C:\PythonProject\myLauncher-acceptance.zip`
+- 压缩包 SHA-256：`5291787000f88ecf6a3f41ada0c5f172b75e6d2cb06ad3611281bafcdce1a8f9`
